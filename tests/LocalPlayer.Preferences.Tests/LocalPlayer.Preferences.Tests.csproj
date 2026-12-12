@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/LocalPlayer/Infrastructure/PreferencesStore.cs" Link="PreferencesStore.cs" />
+    <Compile Include="../../src/LocalPlayer/Infrastructure/PreferencesMerge.cs" Link="PreferencesMerge.cs" />
+    <Compile Include="../../src/LocalPlayer/Infrastructure/PreferencesValidation.cs" Link="PreferencesValidation.cs" />
+    <Compile Include="../../src/LocalPlayer/Infrastructure/PlaybackPreferences.cs" Link="PlaybackPreferences.cs" />
+    <Compile Include="../../src/LocalPlayer/Infrastructure/QueuePreferences.cs" Link="QueuePreferences.cs" />
+    <Compile Include="../../src/LocalPlayer/Infrastructure/QueueNavigator.cs" Link="QueueNavigator.cs" />
+    <Compile Include="../../src/LocalPlayer/Subtitles/SubtitleDiscoverySettings.cs" Link="SubtitleDiscoverySettings.cs" />
+    <Compile Include="../../src/LocalPlayer/Infrastructure/FullscreenOverlayPlacement.cs" Link="FullscreenOverlayPlacement.cs" />
+    <Compile Include="../../src/LocalPlayer/Subtitles/SubtitleStyleSettings.cs" Link="SubtitleStyleSettings.cs" />
+    <Compile Include="../../src/LocalPlayer/Playback/VideoPlaybackSettings.cs" Link="VideoPlaybackSettings.cs" />
+  </ItemGroup>
+</Project>

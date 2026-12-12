@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Test an already-built app; do not concurrently rebuild its native/UI output. -->
+    <Reference Include="LocalPlayer">
+      <HintPath>../../src/LocalPlayer/bin/$(Configuration)/net10.0-windows/LocalPlayer.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

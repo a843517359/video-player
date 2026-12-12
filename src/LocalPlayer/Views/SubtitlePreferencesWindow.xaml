@@ -1,0 +1,66 @@
+<Window x:Class="LocalPlayer.Views.SubtitlePreferencesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="字幕加载设置" Width="650" Height="760" MinWidth="570" MinHeight="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource PageBackground}" Foreground="{StaticResource PrimaryText}"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13">
+  <Window.Resources>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{StaticResource PrimaryText}" />
+      <Setter Property="Background" Value="{StaticResource PanelBackground}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderColor}" />
+      <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="10,8" />
+    </Style>
+  </Window.Resources>
+  <Grid Margin="24,20,24,18">
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock Text="字幕加载设置" FontSize="22" FontWeight="SemiBold" />
+      <TextBlock Text="语言顺序用于自动选择主字幕，适用于同名外置与内嵌字幕。" Foreground="{StaticResource MutedText}" Margin="0,6,0,16" />
+    </StackPanel>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
+      <StackPanel>
+        <TextBlock Text="语言优先级" FontSize="15" FontWeight="SemiBold" />
+        <TextBlock Text="越靠上越优先，同语言优先同名外置字幕。已手动选择的影片可在字幕页恢复自动选择。" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,5,0,10" />
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+          <ListBox x:Name="PriorityList" DisplayMemberPath="Name" Height="160" SelectionChanged="PriorityList_SelectionChanged"
+                   Background="{StaticResource PanelBackground}" Foreground="{StaticResource PrimaryText}"
+                   BorderBrush="{StaticResource BorderColor}" Padding="6" AutomationProperties.Name="字幕语言优先级" />
+          <StackPanel Grid.Column="1" Margin="10,0,0,0">
+            <Button x:Name="MoveUpButton" Content="上移" Click="MoveUp_Click" Margin="0,0,0,8" MinWidth="64" />
+            <Button x:Name="MoveDownButton" Content="下移" Click="MoveDown_Click" Margin="0,0,0,8" />
+            <Button x:Name="RemoveLanguageButton" Content="移除" Click="RemoveLanguage_Click" />
+          </StackPanel>
+        </Grid>
+        <Grid Margin="0,9,74,20">
+          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+          <ComboBox x:Name="LanguagePicker" DisplayMemberPath="Name" AutomationProperties.Name="添加字幕优先语言" />
+          <Button Grid.Column="1" Content="添加" Click="AddLanguage_Click" Margin="10,0,0,0" MinWidth="64" />
+        </Grid>
+        <TextBlock Text="查找位置" FontSize="15" FontWeight="SemiBold" />
+        <TextBlock Text="始终查找视频所在文件夹。新增位置也只匹配同名或带语言后缀的字幕，不递归搜索。" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,5,0,10" />
+        <CheckBox x:Name="SearchSubsCheck" Content="同时查找视频旁的 Subs 文件夹" Foreground="{StaticResource PrimaryText}" Margin="0,0,0,10" />
+        <TextBlock Text="其他字幕文件夹（每行一个）" Margin="0,0,0,6" />
+        <TextBox x:Name="DirectoryPathsText" AcceptsReturn="True" Height="105" VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" AutomationProperties.Name="其他字幕文件夹"
+                 ToolTip="可填写完整路径，或相对于视频文件夹的位置，例如 Subtitles。" />
+        <Button Content="选择文件夹…" Click="AddDirectory_Click" HorizontalAlignment="Left" Margin="0,8,0,6" />
+        <TextBlock Text="可填写完整路径，或相对于视频文件夹的位置（如 Subtitles）。" Foreground="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,20" />
+        <TextBlock Text="文本字幕编码" FontSize="15" FontWeight="SemiBold" />
+        <ComboBox x:Name="EncodingPicker" DisplayMemberPath="Name" SelectedValuePath="Id" Margin="0,9,0,6" AutomationProperties.Name="默认文本字幕编码" />
+        <TextBlock Text="出现乱码时再手动指定。编码设置会记住；位图字幕不受此设置影响。" Foreground="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" />
+        <Border Background="{StaticResource PanelBackground}" CornerRadius="7" Padding="12" Margin="0,18,0,0">
+          <TextBlock Text="支持 SRT、ASS、SSA、VTT、SUP，以及同名且放在一起的 IDX/SUB 文件对。IDX/SUB 只作为一条字幕加载。" TextWrapping="Wrap" FontSize="11" LineHeight="18" Foreground="{StaticResource MutedText}" />
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+    <Grid Grid.Row="2" Margin="0,16,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <Button Content="恢复默认" Click="RestoreDefaults_Click" HorizontalAlignment="Left" />
+      <Button Grid.Column="1" Content="取消" IsCancel="True" MinWidth="80" Margin="0,0,10,0" />
+      <Button Grid.Column="2" Content="保存设置" Click="Save_Click" IsDefault="True" MinWidth="100" Style="{StaticResource AccentButton}" />
+    </Grid>
+  </Grid>
+</Window>

@@ -1,0 +1,11 @@
+.tools/
+artifacts/
+dist/
+**/bin/
+**/obj/
+**/TestResults/
+runtimes/**/*.dll
+runtimes/**/*.exe
+*.user
+*.suo
+.vs/

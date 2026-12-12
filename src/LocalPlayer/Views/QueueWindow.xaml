@@ -1,0 +1,70 @@
+<Window x:Class="LocalPlayer.Views.QueueWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LocalPlayer.Views"
+        Title="播放队列" Width="620" Height="680" MinWidth="440" MinHeight="420"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource PageBackground}" Foreground="{DynamicResource PrimaryText}"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13">
+  <Border x:Name="DrawerPanel" Background="{DynamicResource PageBackground}" Padding="20">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,14">
+      <TextBlock Text="播放队列" FontSize="20" FontWeight="SemiBold" />
+      <TextBlock x:Name="CountText" Foreground="{DynamicResource MutedText}" Margin="12,0,0,0" VerticalAlignment="Center" />
+    </DockPanel>
+    <local:QueueTools x:Name="WindowTools" Grid.Row="1" SearchChanged="WindowTools_SearchChanged" Margin="0,0,0,8" />
+    <Border Grid.Row="2" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="8">
+      <Grid>
+        <ListBox x:Name="QueueItems" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource PrimaryText}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
+                 MouseDoubleClick="QueueItems_MouseDoubleClick" KeyDown="QueueItems_KeyDown" AutomationProperties.Name="播放队列">
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+              <Setter Property="Background" Value="Transparent" />
+              <Setter Property="Padding" Value="6,2" />
+              <Setter Property="Margin" Value="0,0,0,3" />
+              <Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border x:Name="Row" CornerRadius="6" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                    <ContentPresenter />
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBackground}" />
+                    </Trigger>
+                    <Trigger Property="IsSelected" Value="True">
+                      <Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentTint}" />
+                      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Setter.Value></Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate><DataTemplate>
+            <Grid Margin="4,7">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="22" /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <TextBlock Text="▶" Foreground="{DynamicResource Accent}" VerticalAlignment="Center">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="False"><Setter Property="Visibility" Value="Hidden" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+              </TextBlock>
+              <StackPanel Grid.Column="1" ToolTip="{Binding Path}">
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="暂不可用 · 文件已移动或设备离线" FontSize="11" Foreground="{DynamicResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap">
+                  <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsAvailable}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
+              </StackPanel>
+            </Grid>
+          </DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+        <TextBlock x:Name="EmptyText" Text="队列为空，点击“追加”添加视频。" Foreground="{DynamicResource MutedText}" Margin="12,14" IsHitTestVisible="False" />
+      </Grid>
+    </Border>
+    <DockPanel Grid.Row="3" Margin="0,14,0,0">
+      <Button Content="关闭" Click="Close_Click" DockPanel.Dock="Right" Padding="16,7" HorizontalAlignment="Right" />
+      <TextBlock x:Name="Status" Text="双击 / Enter 播放 · 拖动排序 · Delete 移除 · Ctrl+↑/↓ 排序" Foreground="{DynamicResource MutedText}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,0" />
+    </DockPanel>
+  </Grid>
+  </Border>
+</Window>

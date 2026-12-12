@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/LocalPlayer/Playback/PlayerSnapshot.cs" Link="PlayerSnapshot.cs" />
+    <Compile Include="../../src/LocalPlayer/Playback/PlaybackSession.cs" Link="PlaybackSession.cs" />
+    <Compile Include="../../src/LocalPlayer/Subtitles/ActiveSubtitlePresentation.cs" Link="ActiveSubtitlePresentation.cs" />
+    <Compile Include="../../src/LocalPlayer/Subtitles/SubtitleMatcher.cs" Link="SubtitleMatcher.cs" />
+    <Compile Include="../../src/LocalPlayer/Subtitles/SubtitleDiscoverySettings.cs" Link="SubtitleDiscoverySettings.cs" />
+    <Compile Include="../../src/LocalPlayer/Subtitles/SubtitleTrackPolicy.cs" Link="SubtitleTrackPolicy.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,145 @@
+<Window x:Class="LocalPlayer.Views.SubtitleStyleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LocalPlayer.Views"
+        Title="字幕样式" Width="700" Height="760" MinWidth="640" MinHeight="600"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource PageBackground}" Foreground="{StaticResource PrimaryText}"
+        FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13">
+  <Window.Resources>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{StaticResource PrimaryText}" />
+      <Setter Property="Background" Value="{StaticResource PanelBackground}" />
+      <Setter Property="BorderBrush" Value="{StaticResource BorderColor}" />
+      <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="10,7" />
+      <Setter Property="MinHeight" Value="36" /><Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <DataTemplate x:Key="ColorOption">
+      <StackPanel Orientation="Horizontal">
+        <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Brush}"
+                BorderBrush="{StaticResource BorderColor}" BorderThickness="1" Margin="0,0,8,0" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid Margin="24,22,24,18">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <StackPanel>
+      <TextBlock x:Name="StyleTitle" Text="主字幕样式" FontSize="22" FontWeight="SemiBold" />
+      <TextBlock Text="调整时实时预览，保存后记住你的选择。" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" />
+      <CheckBox x:Name="OverrideAssCheck" Margin="0,12,0,0" Checked="StyleToggle_Changed" Unchecked="StyleToggle_Changed" AutomationProperties.Name="覆盖 ASS SSA 字体和颜色">
+        <TextBlock Text="将我的样式应用到 ASS/SSA 字幕（保留特效）" Foreground="{StaticResource PrimaryText}" TextWrapping="Wrap" />
+      </CheckBox>
+    </StackPanel>
+
+    <Border Grid.Row="1" Height="164" Margin="0,18,0,18" CornerRadius="10" ClipToBounds="True">
+      <Border.Background>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <GradientStop Color="#121A2A" Offset="0" /><GradientStop Color="#263B56" Offset="1" />
+        </LinearGradientBrush>
+      </Border.Background>
+      <Grid Margin="16,12,16,12">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+          <TextBlock Text="样式预览" Foreground="{StaticResource VideoText}" FontSize="12" />
+          <TextBlock Grid.Column="1" Text="按比例缩小显示" Foreground="{StaticResource VideoMutedText}" FontSize="11" />
+        </Grid>
+        <local:SubtitleStylePreview x:Name="StylePreview" Grid.Row="1" Margin="0,8,0,0" />
+      </Grid>
+    </Border>
+
+    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+      <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="10" Padding="18">
+        <StackPanel>
+          <TextBlock Text="字体与文字" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,14" />
+          <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="字体" Foreground="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,7" />
+              <ComboBox x:Name="FontPicker" SelectionChanged="StyleChoice_Changed" AutomationProperties.Name="字幕字体" />
+            </StackPanel>
+            <CheckBox x:Name="BoldCheck" Grid.Column="1" Content="粗体" VerticalAlignment="Bottom" Margin="18,0,0,9"
+                      Checked="StyleToggle_Changed" Unchecked="StyleToggle_Changed" AutomationProperties.Name="字幕粗体" />
+          </Grid>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock Text="字号" Foreground="{StaticResource MutedText}" />
+            <TextBlock x:Name="FontSizeValue" Grid.Column="1" FontWeight="SemiBold" />
+          </Grid>
+          <Slider x:Name="FontSizeSlider" Minimum="8" Maximum="144" TickFrequency="1" IsSnapToTickEnabled="True"
+                  IsMoveToPointEnabled="True" Margin="0,6,0,0" ValueChanged="StyleSlider_Changed" AutomationProperties.Name="字幕字号" />
+          <TextBlock Text="常用字号 28–56，实际大小随视频画面缩放。" FontSize="11" Foreground="{StaticResource SubtleText}" Margin="0,3,0,15" />
+
+          <TextBlock Text="文字颜色" Foreground="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,7" />
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="30" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <ComboBox x:Name="TextColorPicker" ItemTemplate="{StaticResource ColorOption}" SelectionChanged="TextColorPreset_Changed" AutomationProperties.Name="字幕文字颜色预设" />
+            <TextBlock Grid.Column="1" Text="或" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource SubtleText}" FontSize="11" />
+            <TextBox x:Name="TextColorInput" Grid.Column="2" MaxLength="9" FontFamily="Consolas" TextChanged="TextColorInput_Changed"
+                     LostFocus="TextColorInput_LostFocus" ToolTip="输入 #RRGGBB 或 #AARRGGBB，例如 #FFFFFF" AutomationProperties.Name="自定义字幕文字颜色 HEX" />
+          </Grid>
+          <TextBlock x:Name="ColorError" Text="请输入有效的 HEX 颜色，例如 #FFFFFF 或 #FFFFD36B。" Foreground="#A62B3B"
+                     FontSize="11" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,6,0,0" />
+
+          <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Margin="0,19,0,16" />
+          <TextBlock x:Name="OutlineHeader" Text="描边与背景" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,14" />
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="180" /><ColumnDefinition Width="20" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel>
+              <TextBlock Text="描边颜色" Foreground="{StaticResource MutedText}" FontSize="12" Margin="0,0,0,7" />
+              <ComboBox x:Name="OutlineColorPicker" ItemTemplate="{StaticResource ColorOption}" SelectionChanged="StyleChoice_Changed" AutomationProperties.Name="字幕描边颜色" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <Grid Margin="0,0,0,7">
+                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock Text="描边粗细" Foreground="{StaticResource MutedText}" FontSize="12" />
+                <TextBlock x:Name="OutlineSizeValue" Grid.Column="1" FontSize="12" FontWeight="SemiBold" />
+              </Grid>
+              <Slider x:Name="OutlineSizeSlider" Minimum="0" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                      IsMoveToPointEnabled="True" MinHeight="36" ValueChanged="StyleSlider_Changed" AutomationProperties.Name="字幕描边粗细" />
+            </StackPanel>
+          </Grid>
+          <CheckBox x:Name="BackgroundCheck" Content="显示字幕背景" Margin="0,18,0,9"
+                    Checked="StyleToggle_Changed" Unchecked="StyleToggle_Changed" AutomationProperties.Name="显示字幕背景" />
+          <ComboBox x:Name="BackgroundPicker" ItemTemplate="{StaticResource ColorOption}" SelectionChanged="StyleChoice_Changed"
+                    AutomationProperties.Name="字幕背景颜色和透明度" />
+
+          <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Margin="0,19,0,16" />
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock Text="垂直位置" FontWeight="SemiBold" FontSize="15" />
+            <TextBlock x:Name="PositionValue" Grid.Column="1" FontWeight="SemiBold" />
+          </Grid>
+          <Slider x:Name="PositionSlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                  IsMoveToPointEnabled="True" Margin="0,8,0,0" ValueChanged="StyleSlider_Changed" AutomationProperties.Name="字幕垂直位置" />
+          <Grid Margin="0,2,0,18">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <TextBlock Text="0% · 顶部" FontSize="11" Foreground="{StaticResource SubtleText}" />
+            <TextBlock Grid.Column="1" Text="100% · 底部" FontSize="11" Foreground="{StaticResource SubtleText}" />
+          </Grid>
+
+          <Border Background="{StaticResource ControlBackground}" CornerRadius="7" Padding="12">
+            <StackPanel>
+              <TextBlock x:Name="StyleNote" Text="ASS/SSA 默认保留原样式。要使用个人样式，请勾选窗口顶部的选项。内嵌定位、动画可能保持原样。图片字幕不支持字体样式。"
+                         TextWrapping="Wrap" FontSize="11" LineHeight="18" Foreground="{StaticResource MutedText}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </ScrollViewer>
+
+    <Grid Grid.Row="3" Margin="0,18,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal">
+        <Button Content="恢复默认" Click="RestoreDefaults_Click" HorizontalAlignment="Left" />
+        <Button x:Name="NativeRenderingButton" Content="恢复原生渲染" Click="NativeRendering_Click" Margin="10,0,0,0"
+                Visibility="Collapsed" ToolTip="停止单独绘制第二字幕，恢复播放器原生文字与原始分辨率截图" />
+      </StackPanel>
+      <Button Grid.Column="1" Content="取消" Click="Cancel_Click" IsCancel="True" MinWidth="80" Margin="0,0,10,0" />
+      <Button x:Name="SaveButton" Grid.Column="2" Content="保存样式" Click="Save_Click" IsDefault="True" MinWidth="100" Style="{StaticResource AccentButton}" />
+    </Grid>
+  </Grid>
+</Window>
