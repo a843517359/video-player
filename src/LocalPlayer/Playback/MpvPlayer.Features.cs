@@ -192,6 +192,7 @@ public sealed partial class MpvPlayer
             ClearSecondaryOverlay();
             CommandCore("stop");
             _currentSession = null;
+            ResetFileEnhancement();
         }
     }
 

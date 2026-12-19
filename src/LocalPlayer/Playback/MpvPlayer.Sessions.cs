@@ -38,8 +38,8 @@ public sealed partial class MpvPlayer
         MpvNode result = default;
         try
         {
-            WithCommandArguments(["loadfile", path, "replace"], pointer =>
-                Check(_native!.CommandResult(_handle, pointer, out result), "打开视频"));
+            using var args = new MpvCommandArguments("loadfile", path, "replace");
+            Check(_native!.CommandResult(_handle, args.Pointer, out result), "打开视频");
             if (result.Format == 8 && result.Pointer != IntPtr.Zero)
             {
                 var map = Marshal.PtrToStructure<MpvNodeList>(result.Pointer);
@@ -93,7 +93,7 @@ public sealed partial class MpvPlayer
         {
             session = !_disposed && _initialized && _currentSession?.PlaylistEntryId == end.PlaylistEntryId ? _currentSession : null;
             if (_eventEntryId == end.PlaylistEntryId) _eventEntryId = -1;
-            if (session is null) return;
+            if (session is null || _endedGeneration == session.Generation) return;
             _endedGeneration = session.Generation;
             if (end.Reason == 4)
                 _errors.Enqueue(new PlaybackFailure(session,
@@ -130,14 +130,30 @@ public sealed partial class MpvPlayer
             }
             // A playlist entry can already be marked playing while its demuxer
             // is opening. Wait for usable media time before synthesizing Loaded.
-            if (ReadPlayingEntryId() != session.PlaylistEntryId || ReadString("time-pos") is null ||
+            var entry = ReadPlayingEntryId();
+            if (entry != session.PlaylistEntryId || ReadString("time-pos") is null ||
                 ReadPlayingEntryId() != session.PlaylistEntryId)
             {
-                if (Stopwatch.GetElapsedTime(_recoveryStarted).TotalSeconds >= 5)
+                var opening = _loadedGeneration != session.Generation;
+                // A slow demuxer may already own the correct entry. Give it
+                // longer to produce a first frame than a lost/idle entry.
+                var timeout = opening && entry == session.PlaylistEntryId ? 30 : 5;
+                if (Stopwatch.GetElapsedTime(_recoveryStarted).TotalSeconds >= timeout)
                 {
                     _recoverySession = null;
+                    if (opening)
+                    {
+                        // No Loaded means the UI cannot finish subtitle startup
+                        // or unpause. End this generation like END_FILE_ERROR,
+                        // retaining its identity until the error is delivered.
+                        _endedGeneration = session.Generation;
+                        _eventEntryId = -1;
+                        _waitingForSubtitles = false;
+                        CommandCore("stop");
+                        ResetFileEnhancement();
+                    }
                     _errors.Enqueue(new PlaybackFailure(session, "未能重新同步播放状态，请重新打开当前视频。")
-                        { IsFatal = false });
+                        { IsFatal = opening });
                 }
                 return false;
             }

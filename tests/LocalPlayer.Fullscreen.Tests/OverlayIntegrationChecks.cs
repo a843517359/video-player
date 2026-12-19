@@ -9,217 +9,209 @@ internal static partial class Program
 {
     private static void RunOverlayIntegrationChecks()
     {
-        Run("Fullscreen buttons do not collide between 640 and 1920 logical pixels", () =>
+        Run("Responsive fullscreen controls stay inside the dock on both sides of each breakpoint", () =>
         {
-            var (window, root, _) = OverlayScenario();
-            var surface = (Border)Field(window, "_fullscreenOverlaySurface")!;
-            foreach (int viewport in new[] { 1920, 1024, 992, 960, 872, 853, 800, 768, 722, 640 })
+            var (window, root, _) = DockScenario();
+            foreach (int width in new[] { 1920, 1361, 1360, 1080, 1079, 1024, 960, 959, 853, 840, 839, 800, 768, 690, 689, 640 })
             {
-                Layout(root, viewport, 480);
-                Invoke(window, "PositionFullscreenOverlay");
-                double width = surface.Width;
-                double height = surface.DesiredSize.Height;
-                Layout(surface, width, height);
-                True(height < 150, "The collapsed overlay takes too much of the video.");
-                var controls = Descendants<FrameworkElement>(surface)
-                    .Where(c => c is Button or ComboBox or Slider)
-                    .Where(c => c.Visibility == Visibility.Visible && c.ActualWidth > 0 && c.ActualHeight > 0)
-                    .Where(c => !Descendants<FrameworkElement>(Element(window,"ActiveSubtitleBar")).Contains(c))
-                    .ToArray();
-                foreach (var name in new[] { "PlayButton", "NextButton", "PreviousButton", "SpeedPicker", "FullscreenButton", "SeekSlider" })
-                    True(controls.Any(c => c.Name == name), $"{viewport}: missing {name}.");
-                for (int i = 0; i < controls.Length; i++)
-                {
-                    var bounds = Bounds(controls[i], surface);
-                    True(bounds.Left >= -.5 && bounds.Right <= width + .5 && bounds.Top >= -.5 && bounds.Bottom <= height + .5,
-                        $"{viewport}: {controls[i].Name} falls outside the control bar.");
-                    foreach (var other in controls.Skip(i + 1))
-                    {
-                        var overlap = Rect.Intersect(bounds, Bounds(other, surface));
-                        True(overlap.IsEmpty || overlap.Width < .5 || overlap.Height < .5,
-                            $"{viewport}: {controls[i].Name} overlaps {other.Name} by {overlap.Width:F1} DIP.");
-                    }
-                }
-                if (viewport is 640 or 800) Render(surface, (int)width, (int)Math.Ceiling(height), $"overlay-{viewport}.png");
+                Layout(root, width, 480);
+                AssertFullscreenGeometry(window, root, width, 480, dockVisible: true);
+                var dock = Element(window, "FullscreenDock");
+                True(dock.ActualHeight < 110, $"{width}: the folded toolbar requires more than two rows.");
+                var controls = VisibleTransportControls(window);
+                foreach (var name in new[] { "PlayButton", "NextButton", "PreviousButton", "SpeedPicker", "FullscreenButton",
+                                             "SeekSlider", "SubtitleDetailsButton", "DrawerButton", "HideFullscreenOverlayButton" })
+                    True(controls.Any(c => c.Name == name), $"{width}: missing {name}.");
+                AssertControlsFit(controls, dock, dock.RenderSize);
+                if (width is 640 or 800 or 1920) RenderDock(window, root, $"dock-{width}.png");
             }
-            Equal(Visibility.Collapsed, Element(window, "ActiveSubtitleBar").Visibility, "Extra subtitle details should start folded.");
-            Invoke(window, "ToggleSubtitleDetails");
-            Equal(Visibility.Visible, Element(window, "ActiveSubtitleBar").Visibility, "Cannot inspect subtitles in fullscreen.");
-            Layout(surface, surface.Width, surface.DesiredSize.Height);
-            Render(surface, (int)surface.Width, (int)Math.Ceiling(surface.DesiredSize.Height), "overlay-details.png");
+            Equal(Visibility.Collapsed, Element(window, "FullscreenDragHandle").Visibility, "The narrow dock has no travel.");
             Apply(window, false);
             Layout(root, 1280, 820);
+            Equal(Visibility.Collapsed, Element(window, "FullscreenTools").Visibility, "Fullscreen commands leaked into windowed mode.");
             Equal(Visibility.Visible, Element(window, "ActiveSubtitleBar").Visibility, "Windowed subtitles were lost.");
             Equal(Visibility.Visible, Element(window, "VolumeSlider").Visibility, "Windowed volume was lost.");
-            AssertPopupRemainsClosed(window);
-        });
-        Run("Overlay header provides drag, hide and reset controls only in fullscreen", () =>
-        {
-            var (window, root) = NewWindow();
-            Grid header = OverlayHeader(window);
-            Equal(Visibility.Collapsed, header.Visibility, "Overlay header must be hidden outside fullscreen.");
-            Thumb drag = (Thumb)Field(window, "_fullscreenDragHandle")!;
-            True(header.Children.Contains(drag), "The drag handle is not in the fullscreen header.");
-            Equal(Cursors.SizeAll, drag.Cursor, "The drag handle must advertise dragging.");
-            True(header.Children.OfType<Button>().Any(button => button.Name == "HideFullscreenOverlayButton"), "Manual hide button is missing.");
-            True(header.Children.OfType<Button>().Any(button => button.Name == "ResetFullscreenOverlayButton"), "Reset position button is missing.");
-
-            PrepareOverlay(window, root, 0);
-            Equal(Visibility.Visible, header.Visibility, "Visible fullscreen controls must show the header.");
-            RenderOverlayHeader(window);
-            Apply(window, false);
-            Equal(Visibility.Collapsed, header.Visibility, "Exiting fullscreen must hide the overlay-only header.");
-            AssertPopupRemainsClosed(window);
             AssertNoNativeSurface(window);
         });
-        Run("Main-window pointer integration does not undo manual hiding on ordinary motion", () =>
+        Run("Opening subtitle details adds a row below the native video and closing it releases that row", () =>
         {
-            var (window, root, policy) = OverlayScenario();
-            Invoke(window, "HideFullscreenControls", false);
+            var (window, root, _) = DockScenario();
+            var details = Element(window, "ActiveSubtitleBar");
+            var controls = Element(window, "PlaybackControls");
+            var button = (Button)Element(window, "SubtitleDetailsButton");
+            Equal(Visibility.Collapsed, details.Visibility, "Details should start folded.");
+            foreach (int width in new[] { 640, 1920 })
+            {
+                Layout(root, width, 480);
+                var before = Bounds(Element(window, "VideoSurface"), root);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout(root, width, 480);
+                Equal(Visibility.Visible, details.Visibility, "The subtitle detail button did not expand the dock.");
+                AssertFullscreenGeometry(window, root, width, 480, dockVisible: true);
+                var video = Bounds(Element(window, "VideoSurface"), root);
+                True(video.Bottom <= before.Bottom - details.ActualHeight + .5, "Subtitle details did not reserve enough space.");
+                True(Bounds(details, root).Bottom <= Bounds(controls, root).Top + .5, "Subtitle details cover playback controls.");
+                RenderDock(window, root, $"dock-details-{width}.png");
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout(root, width, 480);
+                Equal(Visibility.Collapsed, details.Visibility, "Subtitle details stayed open.");
+                NearRect(before, Bounds(Element(window, "VideoSurface"), root), "Collapsing details left a gap.");
+            }
+        });
+        Run("Manual hide restores the full video and ignores ordinary pointer motion", () =>
+        {
+            var (window, root, policy) = DockScenario();
+            ((Button)Element(window, "HideFullscreenOverlayButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             EvaluatePointer(window, new Point(500, 400), true, false, 100);
             EvaluatePointer(window, new Point(650, 500), true, true, 5000);
             True(!policy.IsVisible && policy.IsManuallyHidden, "Ordinary pointer motion undid a manual hide.");
-            Equal(Visibility.Collapsed, OverlayHeader(window).Visibility, "Manual hide was not reflected in the header.");
-            AssertFullscreenGeometry(window, root, 1920, 1080);
+            CheckDock(window, root, false);
         });
-        Run("Main-window bottom-edge reentry explicitly restores a manually hidden overlay", () =>
+        Run("Bottom-edge reentry restores the dock after an explicit hide", () =>
         {
-            var (window, _, policy) = OverlayScenario();
+            var (window, root, policy) = DockScenario();
             Invoke(window, "HideFullscreenControls", true);
             EvaluatePointer(window, new Point(500, 1079), true, false, 100);
             True(!policy.IsVisible, "A hide click at the bottom edge immediately rebounded.");
             EvaluatePointer(window, new Point(500, 500), true, false, 200);
             True(!policy.IsVisible, "Leaving the edge should only arm a future reentry.");
             EvaluatePointer(window, new Point(500, 1079), true, false, 300);
-            True(policy.IsVisible && !policy.IsManuallyHidden, "Bottom-edge reentry did not explicitly reveal controls.");
-            Equal(Visibility.Visible, OverlayHeader(window).Visibility, "Revealed controls did not include the header.");
+            True(policy.IsVisible && !policy.IsManuallyHidden, "Bottom-edge reentry did not reveal controls.");
+            CheckDock(window, root, true);
         });
-        Run("The managed H shortcut toggles visibility once and ignores held-key repeats", () =>
+        Run("Idle hiding and pointer reactivation resize the video even with subtitle details expanded", () =>
         {
-            var (window, _, policy) = OverlayScenario();
+            var (window, root, policy) = DockScenario();
+            Invoke(window, "ToggleSubtitleDetails");
+            CheckDock(window, root, true);
+            var before = Bounds(Element(window, "VideoSurface"), root);
+            long now = Environment.TickCount64;
+            EvaluatePointer(window, new Point(500, 400), false, false, now + 3000);
+            True(!policy.IsManuallyHidden && !policy.IsVisible, "Idle timeout did not hide the dock.");
+            CheckDock(window, root, false);
+            EvaluatePointer(window, new Point(530, 430), true, false, now + 3100);
+            CheckDock(window, root, true);
+            NearRect(before, Bounds(Element(window, "VideoSurface"), root), "Reactivation lost the expanded detail row.");
+        });
+        Run("H toggles the dock once and ignores held-key repeats", () =>
+        {
+            var (window, root, policy) = DockScenario();
             True((bool)Invoke(window, "HandleShortcut", Key.H, ModifierKeys.None, false)!, "Fullscreen H was not handled.");
-            True(policy.IsManuallyHidden && !policy.IsVisible, "H did not manually hide the overlay.");
+            True(policy.IsManuallyHidden && !policy.IsVisible, "H did not manually hide the dock.");
             Invoke(window, "HandleShortcut", Key.H, ModifierKeys.None, true);
-            True(!policy.IsVisible, "A held H key repeatedly toggled controls.");
+            CheckDock(window, root, false);
             Invoke(window, "HandleShortcut", Key.H, ModifierKeys.None, false);
             True(policy.IsVisible && !policy.IsManuallyHidden, "The next H press did not restore controls.");
-            AssertPopupRemainsClosed(window);
+            CheckDock(window, root, true);
         });
-        Run("Dragging changes overlay position without resizing video or autohiding mid-drag", () =>
+        Run("Dragging moves only the controls horizontally and the idle timer restarts on release", () =>
         {
-            var (window, root, policy) = OverlayScenario();
-            Rect videoBounds = Bounds(Element(window, "VideoSurface"), root);
+            var (window, root, policy) = DockScenario();
+            var drag = (Thumb)Element(window, "FullscreenDragHandle");
+            Equal(Cursors.SizeWE, drag.Cursor, "Handle must advertise horizontal dragging.");
+            True(drag.ActualWidth > 0 && drag.Visibility == Visibility.Visible, "The wide screen has no drag handle.");
+            var panel = Element(window, "FullscreenDockPanel");
+            var start = Bounds(panel, root);
+            var video = Bounds(Element(window, "VideoSurface"), root);
             policy.BeginDrag(100);
-            Invoke(window, "ApplyOverlayDrag", 170d, 140d);
+            Invoke(window, "ApplyOverlayDrag", 170d);
             EvaluatePointer(window, new Point(500, 500), false, false, 50000);
-            Point position = OverlayOffset(window);
-            Near(170, position.X, "Drag left was not applied.");
-            Near(140, position.Y, "Drag top was not applied.");
-            True(policy.IsVisible && policy.IsDragging, "The overlay hid during an active drag.");
-            Equal(videoBounds, Bounds(Element(window, "VideoSurface"), root), "Dragging resized the video.");
-            AssertFullscreenGeometry(window, root, 1920, 1080);
+            CheckDock(window, root, true);
+            var dragged = Bounds(panel, root);
+            Near(170, dragged.Left, "Drag left was not applied.");
+            Near(start.Top, dragged.Top, "Dragged controls escaped the dock.");
+            True(policy.IsVisible && policy.IsDragging, "Controls hid during an active drag.");
+            NearRect(video, Bounds(Element(window, "VideoSurface"), root), "Dragging resized the video.");
             policy.EndDrag(50000);
             EvaluatePointer(window, new Point(500, 500), false, false, 52599);
             True(policy.IsVisible, "The timeout did not restart at drag completion.");
             EvaluatePointer(window, new Point(500, 500), false, false, 52600);
-            True(!policy.IsVisible, "Controls did not hide after the post-drag deadline.");
+            CheckDock(window, root, false);
         });
-        Run("Custom overlay placement survives a fullscreen layout cycle", () =>
+        Run("A legacy floating position keeps horizontal placement and cannot cover subtitles", () =>
         {
-            var (window, root, policy) = OverlayScenario();
-            List<object> diagnostic = [OverlayDiagnostics(window, "initial")];
-            Invoke(window, "ApplyOverlayDrag", 170d, 140d);
-            diagnostic.Add(OverlayDiagnostics(window, "dragged"));
-            FullscreenOverlayPlacement saved = Preferences(window).Value.FullscreenOverlayPlacement;
+            var (window, root) = NewWindow();
+            Preferences(window).Value.FullscreenOverlayPlacement = new() { HasCustomPosition = true, X = .25, Y = .01 };
+            PrepareDock(window, root, 0);
+            var panel = Element(window, "FullscreenDockPanel");
+            Near((1920 - panel.ActualWidth) / 4, Bounds(panel, root).Left, "Legacy horizontal position was lost.");
+            Layout(root, 640, 360);
+            AssertFullscreenGeometry(window, root, 640, 360, dockVisible: true);
+            Near(0, Bounds(panel, root).Left, "A wide-screen offset clipped the narrow dock.");
+            CheckDock(window, root, true);
+            Near((1920 - panel.ActualWidth) / 4, Bounds(panel, root).Left, "Returning to a wide screen lost the offset.");
+        });
+        Run("Horizontal placement survives fullscreen cycles and can be reset to center", () =>
+        {
+            var (window, root, policy) = DockScenario();
+            var panel = Element(window, "FullscreenDockPanel");
+            Invoke(window, "ApplyOverlayDrag", 170d);
+            CheckDock(window, root, true);
+            var saved = Preferences(window).Value.FullscreenOverlayPlacement;
             True(saved.HasCustomPosition, "Dragging did not update the placement model.");
-            Point before = OverlayOffset(window);
+            var before = Bounds(panel, root);
             policy.Exit();
             Apply(window, false);
             Layout(root, 1280, 820);
-            PrepareOverlay(window, root, 10000);
-            diagnostic.Add(OverlayDiagnostics(window, "reentered"));
-            System.IO.File.WriteAllText(System.IO.Path.Combine(output, "overlay-position-diagnostics.json"), System.Text.Json.JsonSerializer.Serialize(diagnostic, JsonOptions));
+            PrepareDock(window, root, 10000);
             Equal(saved, Preferences(window).Value.FullscreenOverlayPlacement, "Layout cycling replaced the user's position.");
-            Point after = OverlayOffset(window);
-            Near(before.X, after.X, "Horizontal position was not restored.");
-            Near(before.Y, after.Y, "Vertical position was not restored.");
-        });
-        Run("Reset returns a custom overlay to the default bottom-center position", () =>
-        {
-            var (window, root, _) = OverlayScenario();
-            Invoke(window, "ApplyOverlayDrag", 170d, 140d);
+            NearRect(before, Bounds(panel, root), "Horizontal position was not restored.");
             Invoke(window, "ResetFullscreenOverlayPosition");
+            CheckDock(window, root, true);
             True(!Preferences(window).Value.FullscreenOverlayPlacement.HasCustomPosition, "Reset retained a custom position.");
-            Popup popup = OverlayPopup(window);
-            Border surface = (Border)Field(window, "_fullscreenOverlaySurface")!;
-            Point reset = OverlayOffset(window);
-            Near((1920 - popup.Width) / 2, reset.X, "Reset did not center the overlay.");
-            Near(1080 - surface.DesiredSize.Height - 12, reset.Y, "Reset did not return to the bottom inset.");
-            AssertFullscreenGeometry(window, root, 1920, 1080);
+            Near((1920 - panel.ActualWidth) / 2, Bounds(panel, root).Left, "Reset did not center the controls.");
         });
         Run("A canceled drag restores the original placement without lingering drag state", () =>
         {
-            var (window, _, policy) = OverlayScenario();
-            FullscreenOverlayPlacement original = Preferences(window).Value.FullscreenOverlayPlacement;
-            Point originalOffset = OverlayOffset(window);
+            var (window, root, policy) = DockScenario();
+            var original = Preferences(window).Value.FullscreenOverlayPlacement;
+            var panel = Element(window, "FullscreenDockPanel");
+            var before = Bounds(panel, root);
             SetField(window, "_overlayDragStartPlacement", original);
             policy.BeginDrag(100);
-            Invoke(window, "ApplyOverlayDrag", 170d, 140d);
-            Invoke(window, "FullscreenOverlay_DragCompleted", Field(window, "_fullscreenDragHandle")!, new DragCompletedEventArgs(0, 0, true));
+            Invoke(window, "ApplyOverlayDrag", 170d);
+            CheckDock(window, root, true);
+            Invoke(window, "FullscreenOverlay_DragCompleted", Element(window, "FullscreenDragHandle"), new DragCompletedEventArgs(0, 0, true));
+            CheckDock(window, root, true);
             Equal(original, Preferences(window).Value.FullscreenOverlayPlacement, "Cancel did not restore the original placement.");
-            Near(originalOffset.X, OverlayOffset(window).X, "Cancel did not restore the horizontal offset.");
-            Near(originalOffset.Y, OverlayOffset(window).Y, "Cancel did not restore the vertical offset.");
+            NearRect(before, Bounds(panel, root), "Cancel did not restore the original bounds.");
             True(!policy.IsDragging, "Canceled dragging left interaction pinned open.");
         });
     }
 
-    private static (MainWindow Window, Grid Root, FullscreenOverlayVisibilityPolicy Policy) OverlayScenario()
+    private static (MainWindow Window, Grid Root, FullscreenOverlayVisibilityPolicy Policy) DockScenario()
     {
         var (window, root) = NewWindow();
         Preferences(window).Value.FullscreenOverlayPlacement = new();
-        PrepareOverlay(window, root, 0);
+        PrepareDock(window, root, 0);
         return (window, root, OverlayPolicy(window));
     }
 
-    private static void PrepareOverlay(MainWindow window, Grid root, long now)
+    private static void PrepareDock(MainWindow window, Grid root, long now)
     {
         Apply(window, true);
         Layout(root, 1920, 1080);
         OverlayPolicy(window).Enter(now);
         Invoke(window, "SetFullscreenControlsVisible", true);
+        CheckDock(window, root, true);
+    }
+
+    private static void CheckDock(MainWindow window, Grid root, bool visible)
+    {
         Layout(root, 1920, 1080);
+        AssertFullscreenGeometry(window, root, 1920, 1080, visible);
     }
 
     private static FullscreenOverlayVisibilityPolicy OverlayPolicy(MainWindow window) => (FullscreenOverlayVisibilityPolicy)Field(window, "_fullscreenOverlayVisibility")!;
     private static PreferencesStore Preferences(MainWindow window) => (PreferencesStore)Field(window, "_preferences")!;
-    private static Grid OverlayHeader(MainWindow window) => (Grid)Field(window, "_fullscreenOverlayHeader")!;
-    private static Popup OverlayPopup(MainWindow window) => (Popup)Field(window, "_fullscreenOverlay")!;
-    private static Point OverlayOffset(MainWindow window) => new(OverlayPopup(window).HorizontalOffset, OverlayPopup(window).VerticalOffset);
     private static void EvaluatePointer(MainWindow window, Point point, bool moved, bool hovered, long now) =>
         Invoke(window, "EvaluateFullscreenPointer", point, moved, hovered, now);
 
-    private static void RenderOverlayHeader(MainWindow window)
+    private static void RenderDock(MainWindow window, Grid root, string filename)
     {
-        Border surface = (Border)Field(window, "_fullscreenOverlaySurface")!;
-        double width = OverlayPopup(window).Width;
-        surface.Measure(new Size(width, double.PositiveInfinity));
-        double height = surface.DesiredSize.Height;
-        surface.Arrange(new Rect(0, 0, width, height));
-        surface.UpdateLayout();
-        Render(surface, (int)Math.Ceiling(width), (int)Math.Ceiling(height), "fullscreen-overlay.png");
-        AssertPopupRemainsClosed(window);
-    }
-
-    private static object OverlayDiagnostics(MainWindow window, string state)
-    {
-        Border surface = (Border)Field(window, "_fullscreenOverlaySurface")!;
-        StackPanel panel = (StackPanel)Field(window, "_fullscreenOverlayPanel")!;
-        return new { state, offset = OverlayOffset(window).ToString(),
-            desiredWidth = surface.DesiredSize.Width, desiredHeight = surface.DesiredSize.Height,
-            actualWidth = surface.ActualWidth, actualHeight = surface.ActualHeight,
-            placement = Preferences(window).Value.FullscreenOverlayPlacement,
-            children = panel.Children.OfType<FrameworkElement>().Select(child => new
-            { type = child.GetType().Name, name = child.Name, desiredWidth = child.DesiredSize.Width, desired = child.DesiredSize.Height,
-                actualWidth = child.ActualWidth, actual = child.ActualHeight, margin = child.Margin.ToString(), height = child.Height.ToString(), child.Visibility }).ToArray() };
+        var dock = Bounds(Element(window, "FullscreenDock"), root);
+        int top = (int)Math.Floor(dock.Top);
+        int width = (int)root.ActualWidth, height = (int)root.ActualHeight;
+        Render(root, width, height, filename, new Int32Rect(0, top, width, height - top));
     }
 }

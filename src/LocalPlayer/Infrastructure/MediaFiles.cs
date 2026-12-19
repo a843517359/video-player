@@ -8,9 +8,11 @@ public static class MediaFiles
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     { ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".ts", ".mts", ".m2ts", ".mpg", ".mpeg", ".rm", ".rmvb", ".vob", ".ogv", ".3gp", ".asf", ".mxf" };
     public static bool IsVideo(string path) => Extensions.Contains(Path.GetExtension(path));
+    public static string VideoFilter { get; } = "视频文件|" + string.Join(";", Extensions.Select(ext => "*" + ext)) + "|所有文件|*.*";
     private static readonly HashSet<string> SubtitleExtensions = new(StringComparer.OrdinalIgnoreCase)
     { ".srt", ".ass", ".ssa", ".vtt", ".idx", ".sub", ".sup" };
     public static bool IsSubtitle(string path) => SubtitleExtensions.Contains(Path.GetExtension(path));
+    public static string SubtitleFilter { get; } = "字幕文件|" + string.Join(";", SubtitleExtensions.Select(ext => "*" + ext)) + "|所有文件|*.*";
 
     // Keep the selected order, naturally sort each folder and do not add
     // duplicate paths when a video and its parent are dropped together.

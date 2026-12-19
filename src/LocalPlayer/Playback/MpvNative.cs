@@ -21,6 +21,7 @@ internal sealed class MpvNative : IDisposable
     internal readonly CommandResultDelegate CommandResult;
     internal readonly FreeNodeDelegate FreeNode;
     internal readonly ObservePropertyDelegate ObserveProperty;
+    internal readonly RequestLogMessagesDelegate RequestLogMessages;
     internal readonly WaitEventDelegate WaitEvent;
     internal readonly WakeupDelegate Wakeup;
     internal readonly FreeDelegate Free;
@@ -47,6 +48,7 @@ internal sealed class MpvNative : IDisposable
             CommandResult = Get<CommandResultDelegate>("mpv_command_ret");
             FreeNode = Get<FreeNodeDelegate>("mpv_free_node_contents");
             ObserveProperty = Get<ObservePropertyDelegate>("mpv_observe_property");
+            RequestLogMessages = Get<RequestLogMessagesDelegate>("mpv_request_log_messages");
             WaitEvent = Get<WaitEventDelegate>("mpv_wait_event");
             Wakeup = Get<WakeupDelegate>("mpv_wakeup");
             Free = Get<FreeDelegate>("mpv_free");
@@ -163,6 +165,8 @@ internal sealed class MpvNative : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate int ObservePropertyDelegate(IntPtr context, ulong replyUserdata,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int format);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int RequestLogMessagesDelegate(IntPtr context, [MarshalAs(UnmanagedType.LPUTF8Str)] string level);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate IntPtr WaitEventDelegate(IntPtr context, double timeout);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -74,7 +74,7 @@ internal static partial class Program
         {
             await Check("generate H.264 yuv420p fixture from local AVI", async () =>
             {
-                await Task.Run(() => EncodeH264Fixture(video, h264Video));
+                await Task.Run(() => EncodeVideoFixture(video, h264Video, "mp4", "libx264", "preset=veryfast,crf=23,bf=0"));
                 await File.WriteAllTextAsync(Path.Combine(directory, "h264-fixture-source.json"),
                     JsonSerializer.Serialize(new
                     {
@@ -101,7 +101,7 @@ internal static partial class Program
                 AssertRenderOptions(player, "balanced");
                 foreach (var option in new[]
                 {
-                    "config", "load-scripts", "sub-auto", "hwdec", "hwdec-software-fallback",
+                    "config", "load-scripts", "sub-auto", "hwdec", "hwdec-codecs", "hwdec-software-fallback",
                     "drag-and-drop", "input-builtin-drag-and-drop", "gpu-api"
                 })
                     Diagnostics[option] = ReadProperty(player, "options/" + option);
@@ -143,15 +143,23 @@ internal static partial class Program
                     "Could not capture fallback test position.");
                 foreach (var mode in new[] { "d3d11va", "d3d11va-copy" })
                 {
-                    player.ApplyVideoSettings(new VideoPlaybackSettings { DecoderMode = mode });
+                    player.ApplyVideoSettings(new VideoPlaybackSettings { DecoderMode = mode, EnhancementMode = "amd" });
                     await Task.Delay(250);
                     await WaitUntil(() => ReadProperty(player, "seeking") == "no" && ReadProperty(player, "hwdec-current") == "no",
                         "Unsupported raw codec did not fall back to software decoding.");
+                    await WaitUntil(() => Latest.UnsupportedHardwareCodec == "RAWVIDEO" &&
+                        Latest.Enhancement is { RequestedMode: "amd", Active: false } &&
+                        Latest.Enhancement.Description.Contains("RAWVIDEO 格式不支持硬解"),
+                        "VideoSR did not identify the unsupported video format.");
+                    Diagnostics["unsupported/" + mode] = Latest.Enhancement.Description;
                     Require(ReadProperty(player, "pause") == "yes" && NearProperty(player, "time-pos", position),
                         "Software fallback changed paused playback state.");
                     VideoSettingsEvidence.Add(new { kind = "unsupported-codec-fallback", codec = ReadProperty(player, "video-format"),
                         requested = mode, actual = ReadProperty(player, "hwdec-current"), position = ReadProperty(player, "time-pos") });
                 }
+                player.ApplyVideoSettings(new() { DecoderMode = "no", EnhancementMode = "amd" });
+                await WaitUntil(() => Latest.UnsupportedHardwareCodec is null &&
+                    !Latest.Enhancement.Description.Contains("格式不支持"), "Manual software choice was labeled unsupported.");
                 player.ApplyVideoSettings(new VideoPlaybackSettings());
                 Require(Errors.IsEmpty, "Unsupported codec fallback emitted a playback error.");
             });
@@ -169,6 +177,7 @@ internal static partial class Program
                     ("ESC", "exit-fullscreen"), ("MBTN_LEFT_DBL", "toggle-fullscreen"),
                     ("h", "toggle-controls"), ("H", "toggle-controls"), ("Shift+h", "toggle-controls"),
                     ("SPACE", "toggle-pause"), ("LEFT", "seek-back"), ("RIGHT", "seek-forward"),
+                    ("UP", "volume-up"), ("DOWN", "volume-down"),
                     ("m", "toggle-mute"), ("M", "toggle-mute")
                 })
                 {
@@ -193,18 +202,19 @@ internal static partial class Program
                 Diagnostics["input/mpv-fullscreen-after-keypress"] = ReadProperty(player, "fullscreen");
             });
 
-            await Check("holding fullscreen/control/seek keys does not repeat or debounce separate presses", async () =>
+            await Check("native seek and volume keys repeat until release, toggles fire once and separate taps remain independent", async () =>
             {
                 var delayText = ReadProperty(player, "options/input-ar-delay");
                 var rateText = ReadProperty(player, "options/input-ar-rate");
-                Require(int.TryParse(delayText, out var repeatDelay) && repeatDelay >= 0, "Could not inspect input repeat delay.");
-                Require(int.TryParse(rateText, out var repeatRate) && repeatRate > 0, "Key repeat must be enabled for a meaningful hold test.");
+                Require(int.TryParse(delayText, out var repeatDelay) && repeatDelay == 350, "Expected a 350 ms native repeat delay.");
+                Require(int.TryParse(rateText, out var repeatRate) && repeatRate == 8, "Expected eight native repeats per second.");
                 var holdMilliseconds = Math.Max(1000, repeatDelay + 800);
                 var evidence = new List<object>();
                 foreach (var binding in new (string Key, string Action)[]
                 {
                     ("F11", "toggle-fullscreen"), ("f", "toggle-fullscreen"), ("h", "toggle-controls"),
-                    ("LEFT", "seek-back"), ("RIGHT", "seek-forward")
+                    ("LEFT", "seek-back"), ("RIGHT", "seek-forward"),
+                    ("UP", "volume-up"), ("DOWN", "volume-down")
                 })
                 {
                     Require(UserActions.IsEmpty, "Unexpected action remained before the hold test.");
@@ -218,15 +228,24 @@ internal static partial class Program
                     await Task.Delay(150);
                     var actions = new List<string>();
                     while (UserActions.TryDequeue(out var action)) actions.Add(action);
-                    Require(actions.Count == 1 && actions[0] == binding.Action,
-                        $"Holding {binding.Key} emitted {actions.Count} actions; expected exactly one.");
+                    bool arrow = binding.Key is "LEFT" or "RIGHT" or "UP" or "DOWN";
+                    Require((arrow ? actions.Count >= 3 : actions.Count == 1) && actions.All(item => item == binding.Action),
+                        $"Unexpected actions while holding {binding.Key}: {string.Join(", ", actions)}.");
+                    if (arrow)
+                    {
+                        // After draining events already queued at keyup, wait two
+                        // more repeat intervals to detect a stuck native key.
+                        await Task.Delay(2000 / repeatRate);
+                        Require(UserActions.IsEmpty, $"Input continued after releasing {binding.Key}.");
+                    }
                     evidence.Add(new { key = binding.Key, action = binding.Action, holdMilliseconds, actionCount = actions.Count });
                 }
 
                 var separatePressEvidence = new List<object>();
                 foreach (var binding in new (string Key, string Action)[]
                 {
-                    ("F11", "toggle-fullscreen"), ("LEFT", "seek-back"), ("RIGHT", "seek-forward")
+                    ("F11", "toggle-fullscreen"), ("LEFT", "seek-back"), ("RIGHT", "seek-forward"),
+                    ("UP", "volume-up"), ("DOWN", "volume-down")
                 })
                 {
                     InvokePlayerCommand(player, "keypress", binding.Key);
@@ -240,7 +259,7 @@ internal static partial class Program
                 }
                 Diagnostics["input/auto-repeat-delay-ms"] = repeatDelay.ToString(CultureInfo.InvariantCulture);
                 Diagnostics["input/auto-repeat-rate"] = repeatRate.ToString(CultureInfo.InvariantCulture);
-                Diagnostics["input/fullscreen-key-holds"] = JsonSerializer.Serialize(evidence);
+                Diagnostics["input/key-holds"] = JsonSerializer.Serialize(evidence);
                 Diagnostics["input/rapid-independent-fullscreen-actions"] = "2";
                 Diagnostics["input/rapid-independent-key-actions"] = JsonSerializer.Serialize(separatePressEvidence);
                 Diagnostics["input/default-script-message-repeatable"] = "no";
@@ -336,6 +355,24 @@ internal static partial class Program
                 Require(Errors.IsEmpty, "Native playback emitted errors: " + string.Join("; ", Errors));
             });
 
+            await Check("RealVideo identifies its unsupported hardware format and stays playable in software", async () =>
+            {
+                var realVideo = Path.Combine(directory, "rv20.rmvb");
+                // The RM muxer uses the encoder time base to timestamp packets.
+                await Task.Run(() => EncodeVideoFixture(h264Video, realVideo, "rm", "rv20", "time_base=1/10"));
+                player.ApplyVideoSettings(new() { DecoderMode = "d3d11va", EnhancementMode = "amd" });
+                var session = player.Open(realVideo, waitForSubtitles: true);
+                await WaitUntil(() => Latest.Session == session && Latest is
+                    { IsPaused: true, HardwareDecoder: "no", UnsupportedHardwareCodec: "RealVideo (RV20)" } &&
+                    !Latest.Enhancement.Active && Latest.Enhancement.Description.Contains("RealVideo (RV20) 格式不支持硬解"),
+                    "Wrong RealVideo decoder or missing unsupported format explanation.");
+                Require(ReadProperty(player, "video-format") == "rv20", "Expected an actual RealVideo track.");
+                Diagnostics["unsupported/realvideo"] = Latest.Enhancement.Description;
+                player.SetPause(false);
+                await WaitUntil(() => Latest.Session == session && Latest.Position > 0.1, "RealVideo did not play.");
+                player.ApplyVideoSettings(new());
+            });
+
             await Check("play H.264 sample and record actual hardware decoding", async () =>
             {
                 var previousLoads = Volatile.Read(ref _fileLoaded);
@@ -355,6 +392,7 @@ internal static partial class Program
                     "Encoded sample did not decode as H.264: " + codec);
                 Require(Errors.IsEmpty, "H.264 playback emitted errors: " + string.Join("; ", Errors));
                 var decoder = Diagnostics["h264/hwdec-current"] ?? "no";
+                Require(Latest.UnsupportedHardwareCodec is null, "Format warning leaked from RealVideo to H.264.");
                 Diagnostics["h264/hardware-accelerated"] = decoder != "no" ? "yes" : "no";
                 Diagnostics["h264/result"] = decoder != "no"
                     ? "Hardware decoding is active for the generated H.264 sample."
@@ -387,7 +425,8 @@ internal static partial class Program
             await VerifySessionOwnershipAsync(directory, video, h264Video);
             await VerifyAudioLayoutChangesAsync(directory, h264Video);
             await VerifyEnhancementsAsync(directory, video, h264Video);
-            await VerifyThumbnailLifetimeAsync(video);
+            await VerifyPlayerLifecycleAsync(video);
+            await VerifyThumbnailLifetimeAsync(video, h264Video);
         }
         catch (Exception ex)
         {
@@ -402,7 +441,7 @@ internal static partial class Program
                 if (disposeOnDispatcher)
                     player.Dispose();
                 else
-                    await Task.Run(player.Dispose).WaitAsync(TimeSpan.FromSeconds(10));
+                    await player.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
                 disposeMilliseconds = stopwatch.ElapsedMilliseconds;
                 Require(!player.IsInitialized, "Disposed player remained initialized.");
                 Checks.Add(new { name = "dispose without native thread hang", passed = true, milliseconds = disposeMilliseconds });
@@ -663,6 +702,77 @@ internal static partial class Program
             Require(Errors.IsEmpty, "Video settings emitted native playback errors.");
         });
 
+        await Check("GPU sharpening is verified on a paused frame and can be removed without reopening", async () =>
+        {
+            var baseline = await SaveFrame(player, Path.Combine(directory, "enhancement-original.png"), window: true);
+            player.ApplyVideoSettings(new() { EnhancementMode = "sharpen" });
+            await WaitUntil(() => Latest.Enhancement.RequestedMode == "sharpen" &&
+                (Latest.Enhancement.Active || !Latest.Enhancement.Description.StartsWith("正在")), "Sharpen preview timed out.");
+            Diagnostics["enhancement/sharpen"] = Latest.Enhancement.Description;
+            Require(Latest.Enhancement.Active, $"Sharpen preview failed: {Latest.Enhancement.Description}, " +
+                $"source={ReadProperty(player, "video-params")}, shaders={ReadProperty(player, "glsl-shaders")}");
+            Require(ReadProperty(player, "glsl-shaders")?.Contains("LocalPlayer-Sharpen.glsl") == true, "No shader installed.");
+            var enhanced = await SaveFrame(player, Path.Combine(directory, "enhancement-gpu.png"), window: true);
+            var changed = baseline.Pixels.Zip(enhanced.Pixels).Count(p => Math.Abs(p.First - p.Second) > 3);
+            Require(changed > 50, $"The rendered video did not sharpen ({changed} changed channels).");
+            AssertPreservedState();
+            player.ApplyVideoSettings(new());
+            await WaitUntil(() => Latest.Enhancement.RequestedMode == "off" &&
+                string.IsNullOrEmpty(ReadProperty(player, "glsl-shaders")), "Sharpen did not clear on cancel.");
+            AssertPreservedState();
+        });
+
+        await Check("AMD VideoSR verifies actual output and falls back on a decoder change", async () =>
+        {
+            var settings = new VideoPlaybackSettings { EnhancementMode = "amd" };
+            player.ApplyVideoSettings(settings);
+            await WaitUntil(() => Latest.Enhancement.RequestedMode == "amd" &&
+                (Latest.Enhancement.Active || !Latest.Enhancement.Description.StartsWith("正在")), "AMD preview timed out.");
+            Diagnostics["enhancement/amd"] = Latest.Enhancement.Description;
+            Console.WriteLine("VideoSR: " + Latest.Enhancement.Description);
+            if (Environment.GetCommandLineArgs().Contains("--require-amd-sr"))
+                Require(Latest.Enhancement.Active, "Required AMD output not observed: " + Latest.Enhancement.Description);
+            if (Latest.Enhancement.Active)
+            {
+                Require(ReadProperty(player, "video-out-params/pixelformat") == "rgba" &&
+                    ReadProperty(player, "video-out-params/w") == "640" && ReadProperty(player, "video-out-params/h") == "360",
+                    "Unexpected AMD output format or size.");
+                AssertPreservedState();
+                var enhanced = await SaveFrame(player, Path.Combine(directory, "enhancement-amd.png"), window: true);
+                Require(enhanced.Pixels.Where((_, i) => i % 4 != 3).Count(value => value >= 80) > 10000,
+                    "The AMD output frame is blank.");
+                player.ApplyVideoSettings(settings with { QualityPreset = "quality" });
+                Require(ReadProperty(player, "vf")?.Split("@localplayer-sr:").Length == 2, "Duplicate or missing AMD filter.");
+                player.SetPause(false);
+                await WaitUntil(() => !Latest.IsPaused && Latest.Position > 4.4 && Latest.Enhancement.Active,
+                    "Playback stalled with AMD VideoSR active.");
+                player.SetPause(true);
+                player.Seek(4);
+                await WaitUntil(() => Latest.IsPaused && Math.Abs(Latest.Position - 4) < 0.15 &&
+                    Latest.Enhancement.Active && ReadProperty(player, "seeking") == "no", "VideoSR seek did not settle.");
+                AssertPreservedState();
+
+                // Simulate a graph which still accepts commands but no longer upscales.
+                InvokePlayerCommand(player, "vf", "add", "@localplayer-sr:lavfi=[null]");
+                await WaitUntil(() => Latest.Enhancement.Description.StartsWith("已回退") &&
+                    ReadProperty(player, "vf")?.Contains("localplayer-sr") != true, "Invalid output was not removed.");
+                await Task.Delay(750);
+                Require(!Latest.Enhancement.Active && ReadProperty(player, "vf")?.Contains("localplayer-sr") != true,
+                    "The failed filter was immediately reinstalled.");
+                AssertPreservedState();
+            }
+            player.ApplyVideoSettings(settings with { DecoderMode = "no" });
+            await WaitUntil(() => Latest.HardwareDecoder == "no" && !Latest.Enhancement.Active &&
+                Latest.Enhancement.RequestedMode == "amd" && ReadProperty(player, "seeking") == "no",
+                "VideoSR did not fall back on software decoding.");
+            Require(ReadProperty(player, "vf")?.Contains("localplayer-sr") != true, "AMD filter leaked into software decoding.");
+            AssertPreservedState();
+            player.ApplyVideoSettings(new());
+            await WaitUntil(() => Latest.Enhancement.RequestedMode == "off" && ReadProperty(player, "seeking") == "no",
+                "Unable to restore original video settings.");
+            AssertPreservedState();
+        });
+
         await Check("decoder switching preserves playing state and resumes time progression", async () =>
         {
             player.SetPause(false);
@@ -839,11 +949,12 @@ internal static partial class Program
         double.TryParse(ReadProperty(player, property), NumberStyles.Float, CultureInfo.InvariantCulture, out var actual)
         && Math.Abs(actual - expected) < 0.001;
 
-    private static async Task<PixelFrame> SaveFrame(MpvPlayer player, string path)
+    private static async Task<PixelFrame> SaveFrame(MpvPlayer player, string path, bool window = false)
     {
         await Task.Delay(150); // Allow libass's paused-frame redraw to reach the video output.
         if (File.Exists(path)) File.Delete(path);
-        player.Screenshot(path);
+        if (window) InvokePlayerCommand(player, "screenshot-to-file", path, "window");
+        else player.Screenshot(path);
         await WaitUntil(() => File.Exists(path) && new FileInfo(path).Length > 100, "Style screenshot was not saved.");
         using var stream = File.OpenRead(path);
         var source = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -902,7 +1013,7 @@ internal static partial class Program
         return count;
     }
 
-    private static void EncodeH264Fixture(string input, string output)
+    private static void EncodeVideoFixture(string input, string output, string container, string codec, string? options = null)
     {
         using var native = MpvNative.Load();
         var handle = native.Create();
@@ -918,9 +1029,9 @@ internal static partial class Program
             Option("load-scripts", "no");
             Option("terminal", "no");
             Option("o", output);
-            Option("of", "mp4");
-            Option("ovc", "libx264");
-            Option("ovcopts", "preset=veryfast,crf=23,bf=0");
+            Option("of", container);
+            Option("ovc", codec);
+            if (options is not null) Option("ovcopts", options);
             Option("vf", "format=fmt=yuv420p");
             Option("aid", "no");
             Option("sub-auto", "no");
@@ -943,7 +1054,7 @@ internal static partial class Program
             Require(finished, "Fixture encoder timed out.");
         }
         finally { native.TerminateDestroy(handle); }
-        Require(File.Exists(output) && new FileInfo(output).Length > 1000, "Encoder did not create a usable MP4.");
+        Require(File.Exists(output) && new FileInfo(output).Length > 1000, $"Encoder did not create a usable {codec} sample.");
     }
 
     private static void NativeCommand(MpvNative native, IntPtr handle, params string[] arguments)

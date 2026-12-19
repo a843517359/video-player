@@ -8,13 +8,13 @@
   <Grid Margin="22">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,14">
-      <TextBlock Text="最近播放 / 继续观看" FontSize="21" FontWeight="SemiBold" />
-      <TextBlock Text="选择视频继续上次位置；清除记录也会重置续播位置，保留文件和字幕偏好。" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+      <TextBlock Text="最近播放" FontSize="22" FontWeight="SemiBold" />
+      <TextBlock Text="选择视频可续播。移除记录会重置进度，保留文件和字幕偏好。" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
     </StackPanel>
     <Grid Grid.Row="1" Margin="0,0,0,10">
-      <TextBox x:Name="SearchBox" Padding="9,7" TextChanged="SearchBox_TextChanged" Background="{StaticResource PanelBackground}"
-               Foreground="{StaticResource PrimaryText}" BorderBrush="{StaticResource BorderColor}" AutomationProperties.Name="搜索最近播放" />
-      <TextBlock x:Name="SearchHint" Text="搜索文件名或路径…" Margin="10,0" VerticalAlignment="Center" Foreground="{StaticResource MutedText}" IsHitTestVisible="False" />
+      <TextBox x:Name="SearchBox" Padding="32,7,9,7" TextChanged="SearchBox_TextChanged" AutomationProperties.Name="搜索最近播放" />
+      <Path Style="{StaticResource LibrarySearchIcon}" />
+      <TextBlock x:Name="SearchHint" Text="搜索文件名或路径…" Margin="34,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedText}" IsHitTestVisible="False" />
     </Grid>
     <Border Grid.Row="2" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="8">
       <Grid>
@@ -22,10 +22,10 @@
                  HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="HistoryList_SelectionChanged"
                  MouseDoubleClick="HistoryList_MouseDoubleClick" KeyDown="HistoryList_KeyDown" AutomationProperties.Name="最近播放记录">
           <ListBox.ItemTemplate><DataTemplate>
-            <StackPanel Margin="5,7" ToolTip="{Binding Path}">
-              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding Details}" Foreground="{StaticResource MutedText}" Margin="0,5,0,0" FontSize="11" />
-              <TextBlock Text="{Binding Folder}" Foreground="{StaticResource SubtleText}" Margin="0,4,0,0" FontSize="11" TextTrimming="CharacterEllipsis" />
+            <StackPanel Margin="3,1" ToolTip="{Binding Entry.Path}">
+              <TextBlock Text="{Binding Entry.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Details}" Foreground="{StaticResource MutedText}" Margin="0,5,0,0" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Entry.Folder}" Foreground="{StaticResource SubtleText}" Margin="0,4,0,0" FontSize="11" TextTrimming="CharacterEllipsis" />
             </StackPanel>
           </DataTemplate></ListBox.ItemTemplate>
         </ListBox>

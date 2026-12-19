@@ -119,6 +119,8 @@ foreach (var (name, run) in tests)
 Console.WriteLine($"{tests.Count - failed}/{tests.Count} subtitle discovery tests passed.");
 if (args.Contains("--watcher"))
 {
+    try { await WatcherLatencyChecks.RunAsync(); Console.WriteLine("PASS Slow directory isolation, initial writes and idle retry backoff."); }
+    catch (Exception error) { failed++; Console.Error.WriteLine($"FAIL Watcher latency: {error.Message}"); }
     try { await WatcherIntegration(); Console.WriteLine("PASS Optional directories, companion stability, Stop/reuse, and future folder creation."); }
     catch (Exception error) { failed++; Console.Error.WriteLine($"FAIL Expanded watcher: {error.Message}"); }
 }

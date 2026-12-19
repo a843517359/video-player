@@ -1,89 +1,100 @@
 using System.Text.Json;
 using LocalPlayer.Infrastructure;
+using static LocalPlayer.Infrastructure.FullscreenOverlayGeometry;
 
 List<(string Name, Action Run)> tests =
 [
-    ("Default placement is horizontally centered twelve DIPs above the bottom", () =>
+    ("Default placement is horizontally centered", () =>
     {
-        Point(760, 988, Resolve(1920, 1080, 400, 80, new()));
+        Near(760, ResolveLeft(1920, 400, new()));
     }),
-    ("Coordinates are ignored until the user has moved the overlay", () =>
+    ("Coordinates are ignored until the user has moved the controls", () =>
     {
-        Point(760, 988, Resolve(1920, 1080, 400, 80, new() { X = 0, Y = 0 }));
+        Near(760, ResolveLeft(1920, 400, new() { X = 0, Y = 0 }));
     }),
-    ("Custom corner positions keep all four edges within the inset", () =>
+    ("Custom placements can use both edges of the dock without extra padding", () =>
     {
-        Point(12, 12, Resolve(1920, 1080, 400, 80, Custom(0, 0)));
-        Point(1508, 12, Resolve(1920, 1080, 400, 80, Custom(1, 0)));
-        Point(12, 988, Resolve(1920, 1080, 400, 80, Custom(0, 1)));
-        Point(1508, 988, Resolve(1920, 1080, 400, 80, Custom(1, 1)));
+        Near(0, ResolveLeft(1920, 400, Custom(0)));
+        Near(1520, ResolveLeft(1920, 400, Custom(1)));
     }),
-    ("Dragging past the left and top edges clamps to the near corner", () =>
+    ("Dragging past the left edge clamps at zero", () =>
     {
-        var placement = Offset(1920, 1080, 400, 80, -500, -800);
+        var placement = FromLeft(1920, 400, -500);
         True(placement.HasCustomPosition);
-        Near(0, placement.X); Near(0, placement.Y);
-        Point(12, 12, Resolve(1920, 1080, 400, 80, placement));
+        Near(0, placement.X);
+        Near(0, ResolveLeft(1920, 400, placement));
     }),
-    ("Dragging past the right and bottom edges clamps to the far corner", () =>
+    ("Dragging past the right edge clamps at the end of the dock", () =>
     {
-        var placement = Offset(1920, 1080, 400, 80, 5000, 6000);
-        Near(1, placement.X); Near(1, placement.Y);
-        Point(1508, 988, Resolve(1920, 1080, 400, 80, placement));
+        var placement = FromLeft(1920, 400, 5000);
+        Near(1, placement.X);
+        Near(1520, ResolveLeft(1920, 400, placement));
     }),
-    ("Valid dragged offsets round trip without losing the user's position", () =>
+    ("Fractional dragged offsets round trip through preferences", () =>
     {
-        var placement = Offset(1366, 768, 500, 90, 341.25, 237.75);
-        Point(341.25, 237.75, Resolve(1366, 768, 500, 90, placement));
+        var placement = FromLeft(1366, 500, 341.25);
+        var restored = JsonSerializer.Deserialize<FullscreenOverlayPlacement>(JsonSerializer.Serialize(placement));
+        Near(341.25, ResolveLeft(1366, 500, restored));
     }),
-    ("Normalized positions round trip through measured offsets", () =>
+    ("Legacy floating bar height is preserved on read and ignored in dock layout", () =>
     {
-        var original = Custom(.17, .83);
-        var point = Resolve(1440, 900, 460, 88, original);
-        var restored = Offset(1440, 900, 460, 88, point.X, point.Y);
-        Near(original.X, restored.X); Near(original.Y, restored.Y);
+        var legacy = JsonSerializer.Deserialize<FullscreenOverlayPlacement>(
+            """{"HasCustomPosition":true,"X":0.17,"Y":0.32}""")!.Normalize();
+        Near(.32, legacy.Y);
+        foreach (double y in new[] { -10d, 0, .32, 1, 20, double.NaN, double.PositiveInfinity })
+        {
+            double left = ResolveLeft(1440, 460, legacy with { Y = y });
+            Near(166.6, left);
+            var saved = FromLeft(1440, 460, left);
+            Near(.17, saved.X);
+            Near(1, saved.Y);
+        }
     }),
     ("Viewport resizing preserves the proportion of available travel", () =>
     {
-        var placement = Custom(.25, .75);
-        Point(206, 549, Resolve(1000, 800, 200, 60, placement));
-        Point(456, 1149, Resolve(2000, 1600, 200, 60, placement));
+        var placement = Custom(.25);
+        Near(200, ResolveLeft(1000, 200, placement));
+        Near(0, ResolveLeft(200, 200, placement));
+        Near(450, ResolveLeft(2000, 200, placement));
     }),
     ("DIP viewports on different DPI monitors retain the same saved position", () =>
     {
-        var placement = Custom(.8, .3);
+        var placement = Custom(.8);
         foreach (double scale in new[] { 1d, 1.25, 1.5, 2 })
         {
-            double width = 2560 / scale, height = 1440 / scale;
-            var point = Resolve(width, height, 480, 84, placement);
-            var roundTrip = Offset(width, height, 480, 84, point.X, point.Y);
-            Near(.8, roundTrip.X); Near(.3, roundTrip.Y);
+            double width = 2560 / scale;
+            double left = ResolveLeft(width, 480, placement);
+            Near((width - 480) * .8, left);
+            Near(.8, FromLeft(width, 480, left).X);
         }
     }),
-    ("A viewport with insufficient inset space centers the overlay", () =>
+    ("Even a small amount of horizontal travel can be used", () =>
     {
-        Point(2, 2, Resolve(24, 24, 20, 20, Custom(0, 1)));
-        Point(6, 4, Resolve(32, 28, 20, 20, new()));
+        Near(0, ResolveLeft(24, 20, Custom(0)));
+        Near(2, ResolveLeft(24, 20, new()));
+        Near(4, ResolveLeft(24, 20, Custom(1)));
     }),
-    ("An oversized overlay keeps its leading drag handle on screen", () =>
+    ("An oversized panel starts at the viewport's left edge", () =>
     {
-        Point(0, 0, Resolve(200, 40, 500, 80, Custom(1, 1)));
-        Point(0, 508, Resolve(200, 600, 500, 80, new()));
+        Near(0, ResolveLeft(200, 500, Custom(1)));
+        Near(0, ResolveLeft(200, 500, new()));
     }),
     ("A zero or negative viewport produces a finite nonnegative origin", () =>
     {
-        Point(0, 0, Resolve(0, 0, 500, 80, Custom(1, 1)));
-        Point(0, 0, Resolve(-200, -100, 500, 80, new()));
+        Near(0, ResolveLeft(0, 500, Custom(1)));
+        Near(0, ResolveLeft(-200, 500, new()));
     }),
-    ("Negative overlay measurements are treated as unmeasured zero sizes", () =>
+    ("Negative panel measurements are treated as unmeasured zero sizes", () =>
     {
-        Point(400, 588, Resolve(800, 600, -400, -80, new()));
+        Near(400, ResolveLeft(800, -400, new()));
     }),
     ("Preference normalization replaces all nonfinite coordinates with defaults", () =>
     {
         foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
-            var placement = Custom(invalid, invalid).Normalize();
+            var raw = Custom(invalid, invalid);
+            Near(760, ResolveLeft(1920, 400, raw));
+            var placement = raw.Normalize();
             Near(.5, placement.X); Near(1, placement.Y);
             True(placement.HasCustomPosition);
             string json = JsonSerializer.Serialize(placement);
@@ -95,49 +106,53 @@ List<(string Name, Action Run)> tests =
     {
         var placement = Custom(-.2, 2.5).Normalize();
         Near(0, placement.X); Near(1, placement.Y);
-        Point(12, 988, Resolve(1920, 1080, 400, 80, Custom(-.2, 2.5)));
+        Near(0, ResolveLeft(1920, 400, Custom(-.2, 2.5)));
+        Near(1520, ResolveLeft(1920, 400, Custom(1.25, -.5)));
     }),
-    ("Invalid dragged coordinates fall back independently without poisoning preferences", () =>
+    ("Invalid dragged offsets fall back to the center without poisoning preferences", () =>
     {
-        var xInvalid = Offset(1920, 1080, 400, 80, double.NaN, 12);
-        Near(.5, xInvalid.X); Near(0, xInvalid.Y);
-        var yInvalid = Offset(1920, 1080, 400, 80, 12, double.PositiveInfinity);
-        Near(0, yInvalid.X); Near(1, yInvalid.Y);
-        True(yInvalid.HasCustomPosition);
-        JsonSerializer.Serialize(yInvalid);
+        foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            var placement = FromLeft(1920, 400, invalid);
+            Near(.5, placement.X); Near(1, placement.Y);
+            Near(760, ResolveLeft(1920, 400, placement));
+            JsonSerializer.Serialize(placement);
+        }
     }),
-    ("A dimension with no travel returns stable default coordinates", () =>
+    ("A dock with no travel returns stable default coordinates", () =>
     {
-        var placement = Offset(20, 20, 100, 80, 300, -200);
-        Near(.5, placement.X); Near(1, placement.Y);
-        Point(0, 0, Resolve(20, 20, 100, 80, placement));
+        foreach (double panelWidth in new[] { 20d, 100 })
+        {
+            var placement = FromLeft(20, panelWidth, 300);
+            Near(.5, placement.X); Near(1, placement.Y);
+            Near(0, ResolveLeft(20, panelWidth, placement));
+        }
     }),
     ("Nonfinite dimensions cannot produce nonfinite output or preferences", () =>
     {
         foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
-            Point(0, 0, Resolve(invalid, invalid, 400, 80, Custom(.3, .7)));
-            Point(400, 588, Resolve(800, 600, invalid, invalid, new()));
-            var placement = Offset(invalid, invalid, 400, 80, invalid, invalid);
+            Near(0, ResolveLeft(invalid, 400, Custom(.3)));
+            Near(400, ResolveLeft(800, invalid, new()));
+            var placement = FromLeft(invalid, 400, invalid);
             True(double.IsFinite(placement.X) && double.IsFinite(placement.Y));
             JsonSerializer.Serialize(placement);
         }
     }),
     ("A missing deserialized placement falls back to the default location", () =>
     {
-        Point(760, 988, Resolve(1920, 1080, 400, 80, null!));
+        Near(760, ResolveLeft(1920, 400, null));
     }),
     ("Boundary geometry stays visible across small, portrait, and very large viewports", () =>
     {
         foreach (double viewport in new[] { 0d, 1, 12, 24, 100, 768, 3840, double.MaxValue })
-        foreach (double overlay in new[] { 0d, 1, 40, 500, 8000, double.MaxValue })
+        foreach (double panel in new[] { 0d, 1, 40, 500, 8000, double.MaxValue })
         foreach (double ratio in new[] { 0d, .25, .5, .75, 1 })
         {
-            var point = Resolve(viewport, viewport, overlay, overlay, Custom(ratio, ratio));
-            True(double.IsFinite(point.X) && double.IsFinite(point.Y));
-            True(point.X >= 0 && point.Y >= 0);
-            True(point.X <= Math.Max(0, viewport - overlay));
-            True(point.Y <= Math.Max(0, viewport - overlay));
+            double left = ResolveLeft(viewport, panel, Custom(ratio));
+            True(double.IsFinite(left));
+            True(left >= 0 && left <= Math.Max(0, viewport - panel));
+            Near(viewport > panel ? ratio : .5, FromLeft(viewport, panel, left).X);
         }
     }),
 ];
@@ -151,12 +166,7 @@ foreach (var (name, run) in tests)
 Console.WriteLine($"{tests.Count - failed}/{tests.Count} overlay placement tests passed.");
 return failed == 0 ? 0 : 1;
 
-static FullscreenOverlayPlacement Custom(double x, double y) => new() { HasCustomPosition = true, X = x, Y = y };
-static OverlayPoint Resolve(double width, double height, double overlayWidth, double overlayHeight, FullscreenOverlayPlacement placement) =>
-    FullscreenOverlayGeometry.Resolve(width, height, overlayWidth, overlayHeight, placement);
-static FullscreenOverlayPlacement Offset(double width, double height, double overlayWidth, double overlayHeight, double left, double top) =>
-    FullscreenOverlayGeometry.FromOffset(width, height, overlayWidth, overlayHeight, left, top);
-static void Point(double x, double y, OverlayPoint point) { Near(x, point.X); Near(y, point.Y); }
+static FullscreenOverlayPlacement Custom(double x, double y = 1) => new() { HasCustomPosition = true, X = x, Y = y };
 static void Near(double expected, double actual)
 {
     if (!double.IsFinite(actual) || Math.Abs(expected - actual) > 0.000001)

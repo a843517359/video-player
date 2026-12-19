@@ -233,6 +233,26 @@ internal static class PreferencesConcurrencyChecks
                 && value.Window.Left == 200 && value.Window.Top == 100 && value.AudioDelay == .5 && value.Speed == 1.5
                 && value.Volume == 30, "Independent nested fields or same-field conflict were merged incorrectly.");
         });
+        Check("enhancement selection and reset survive stale quality and background saves", directory =>
+        {
+            File.WriteAllText(Path.Combine(directory, "preferences.json"),
+                """{"VideoSettings":{"DecoderMode":"d3d11va","QualityPreset":"balanced"}}""");
+            var editor = new PreferencesStore();
+            var other = new PreferencesStore();
+            editor.Value.VideoSettings = editor.Value.VideoSettings with { EnhancementMode = "amd" };
+            Require(editor.Save(), "Enabling enhancement failed.");
+            other.Value.VideoSettings = other.Value.VideoSettings with { QualityPreset = "quality" };
+            Require(other.SaveInBackground().GetAwaiter().GetResult(), "Background quality change failed.");
+            var stale = new PreferencesStore();
+            Require(stale.Value.VideoSettings is { DecoderMode: "d3d11va", QualityPreset: "quality", EnhancementMode: "amd" },
+                "Stale window overwrote the enhancement mode.");
+            editor.Value.VideoSettings = editor.Value.VideoSettings with { EnhancementMode = "off" };
+            Require(editor.Save(), "Disabling enhancement failed.");
+            stale.Value.VideoSettings = stale.Value.VideoSettings with { DecoderMode = "auto" };
+            Require(stale.Save(), "Updating decoder after enhancement reset failed.");
+            Require(new PreferencesStore().Value.VideoSettings is { DecoderMode: "auto", QualityPreset: "quality", EnhancementMode: "off" },
+                "A stale save restored a disabled enhancement or lost an unrelated setting.");
+        });
         Check("independent bookmarks, histories, shortcuts and queue additions survive stale instances", _ =>
         {
             var a = new PreferencesStore(); var b = new PreferencesStore();

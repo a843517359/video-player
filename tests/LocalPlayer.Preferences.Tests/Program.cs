@@ -98,13 +98,25 @@ try
         Require(value.VideoSettings == new VideoPlaybackSettings() && value.Volume == 29 && !value.AutoNext,
             "Default video settings migration changed existing preferences.");
     });
-    Check("every decoder and quality combination survives a restart", () =>
+    Check("legacy and malformed enhancement settings default to off without resetting decoder or quality", () =>
+    {
+        foreach (var field in new[] { "", ",\"EnhancementMode\":null", ",\"EnhancementMode\":\"obsolete\"", ",\"EnhancementMode\":true" })
+        {
+            File.WriteAllText(path, """{"Volume":48,"VideoSettings":{"DecoderMode":"d3d11va","QualityPreset":"quality" """ + field + "}}");
+            var store = new PreferencesStore();
+            Require(store.Value.VideoSettings is { DecoderMode: "d3d11va", QualityPreset: "quality", EnhancementMode: "off" }
+                && store.Value.Volume == 48, "Enhancement migration changed unrelated preferences.");
+            Require(store.Save() && new PreferencesStore().Value.VideoSettings == store.Value.VideoSettings, "Migration failed to persist.");
+        }
+    });
+    Check("every decoder, quality and enhancement combination survives a restart", () =>
     {
         var store = new PreferencesStore();
         foreach (var decoder in VideoPlaybackOptions.Decoders)
         foreach (var quality in VideoPlaybackOptions.QualityPresets)
+        foreach (var enhancement in VideoPlaybackOptions.EnhancementModes)
         {
-            var selected = new VideoPlaybackSettings { DecoderMode = decoder.Id, QualityPreset = quality.Id };
+            var selected = new VideoPlaybackSettings { DecoderMode = decoder.Id, QualityPreset = quality.Id, EnhancementMode = enhancement.Id };
             store.Value.VideoSettings = selected;
             Require(store.Save(), "Video settings could not be saved.");
             Require(new PreferencesStore().Value.VideoSettings == selected, "Video preset combination did not survive reload.");
@@ -124,7 +136,7 @@ try
         store.Value.SubtitleStyle = new SubtitleStyleSettings { FontSize = 58, TextColor = "#FFF080" };
         store.Value.FullscreenOverlayPlacement = new FullscreenOverlayPlacement { HasCustomPosition = true, X = .25, Y = .6 };
         store.Value.Bookmarks["C:\\Movies\\Film.mkv"] = new PlaybackBookmark { Position = 47, SubtitlePath = "C:\\Movies\\Film.chs.srt", SubtitleDelay = .4 };
-        store.Value.VideoSettings = new VideoPlaybackSettings { DecoderMode = "d3d11va-copy", QualityPreset = "quality" };
+        store.Value.VideoSettings = new VideoPlaybackSettings { DecoderMode = "d3d11va-copy", QualityPreset = "quality", EnhancementMode = "sharpen" };
         Require(store.Save(), "Combined preferences could not be saved.");
         var value = new PreferencesStore().Value;
         Require(value.SubtitleStyle == store.Value.SubtitleStyle && value.FullscreenOverlayPlacement == store.Value.FullscreenOverlayPlacement,

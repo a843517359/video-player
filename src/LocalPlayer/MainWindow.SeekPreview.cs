@@ -48,10 +48,8 @@ public partial class MainWindow
 
     private void UpdateSeekPreview(object sender, MouseEventArgs e)
     {
-        if (!IsActive || !_mediaLoaded || _ended || !SeekSlider.IsEnabled ||
-            SeekSlider.Template.FindName("PART_Track", SeekSlider) is not Track track || track.ActualWidth <= 0) return;
-        _previewPosition = track.ValueFromPoint(e.GetPosition(track));
-        if (!double.IsFinite(_previewPosition)) return;
+        if (!IsActive || !_mediaLoaded || _ended || !SeekSlider.IsEnabled) return;
+        _previewPosition = SeekSlider.ValueAt(e.GetPosition(SeekSlider).X);
         _previewTime.Text = FormatTime(_previewPosition);
         _seekPreview.HorizontalOffset = Math.Clamp(e.GetPosition(SeekSlider).X - 89, 0, Math.Max(0, SeekSlider.ActualWidth - 178));
         _seekPreview.IsOpen = true;
@@ -98,6 +96,7 @@ public partial class MainWindow
     {
         _previewTimer.Stop();
         _previewRequest?.Cancel();
+        _thumbnails.ReleaseSource();
         _previewFrame = -1;
         _seekPreview.IsOpen = false;
         _previewImage.Source = null;

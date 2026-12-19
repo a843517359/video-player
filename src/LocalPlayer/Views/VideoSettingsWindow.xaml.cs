@@ -7,11 +7,8 @@ namespace LocalPlayer.Views;
 
 public partial class VideoSettingsWindow : Window
 {
-    private readonly List<RadioButton> decoderChoices = [];
-    private readonly List<RadioButton> qualityChoices = [];
     private readonly string groupSuffix = Guid.NewGuid().ToString("N");
     private bool updating;
-    private bool ready;
 
     public event Action<VideoPlaybackSettings>? PreviewChanged;
     public VideoPlaybackSettings Settings { get; private set; }
@@ -21,71 +18,78 @@ public partial class VideoSettingsWindow : Window
         ArgumentNullException.ThrowIfNull(initial);
         Settings = initial.Normalize();
         InitializeComponent();
-        foreach (VideoPlaybackOption option in VideoPlaybackOptions.Decoders)
-        {
-            RadioButton choice = CreateChoice(option, "VideoDecoderMode", "解码方式");
-            decoderChoices.Add(choice);
-            DecoderModesPanel.Children.Add(choice);
-        }
-        foreach (VideoPlaybackOption option in VideoPlaybackOptions.QualityPresets)
-        {
-            RadioButton choice = CreateChoice(option, "VideoQualityPreset", "画质预设");
-            qualityChoices.Add(choice);
-            QualityModesPanel.Children.Add(choice);
-        }
+        AddChoices(EnhancementModesPanel, VideoPlaybackOptions.EnhancementModes, "画面增强",
+            id => Settings with { EnhancementMode = id });
+        AddChoices(QualityModesPanel, VideoPlaybackOptions.QualityPresets, "画质预设",
+            id => Settings with { QualityPreset = id });
+        AddChoices(DecoderModesPanel, VideoPlaybackOptions.Decoders, "解码方式",
+            id => Settings with { DecoderMode = id });
         Populate();
-        ready = true;
+        if (Settings.EnhancementMode == "off") SetEnhancementStatus("画面增强已关闭");
     }
 
-    /// <summary>Reports observed decoder state separately from the selected mode.</summary>
-    public void SetPlaybackStatus(string status)
+    // A requested option may be inactive for the current device, file or window size.
+    public void SetEnhancementStatus(string status) =>
+        SetStatus(EnhancementStatusText, string.IsNullOrWhiteSpace(status) ? "等待确认画面增强状态" : status);
+
+    public void SetPlaybackStatus(string status) =>
+        SetStatus(PlaybackStatusText, string.IsNullOrWhiteSpace(status) ? "未打开视频" : status);
+
+    private void SetStatus(TextBlock target, string text)
     {
         if (!Dispatcher.CheckAccess())
         {
             if (!Dispatcher.HasShutdownStarted)
-                Dispatcher.BeginInvoke(() => SetPlaybackStatus(status));
+                Dispatcher.BeginInvoke(() => SetStatus(target, text));
             return;
         }
-        PlaybackStatusText.Text = string.IsNullOrWhiteSpace(status) ? "未打开视频" : status;
+        if (target.Text != text) target.Text = text;
     }
 
-    private RadioButton CreateChoice(VideoPlaybackOption option, string group, string label)
+    private void AddChoices(Panel panel, IReadOnlyList<VideoPlaybackOption> options, string label,
+        Func<string, VideoPlaybackSettings> select)
     {
-        RadioButton choice = new()
+        foreach (var option in options)
         {
-            GroupName = $"{group}_{groupSuffix}",
-            Tag = option.Id,
-            Content = option,
-            Style = (Style)FindResource("PlaybackModeCard"),
-            ContentTemplate = (DataTemplate)FindResource("PlaybackModeContent"),
-        };
-        AutomationProperties.SetName(choice, $"{label}：{option.Name}");
-        choice.Checked += Choice_Checked;
-        return choice;
+            RadioButton choice = new()
+            {
+                GroupName = $"{panel.Name}_{groupSuffix}",
+                Tag = option.Id,
+                Content = option,
+                Style = (Style)FindResource("PlaybackModeCard"),
+                ContentTemplate = (DataTemplate)FindResource("PlaybackModeContent"),
+            };
+            AutomationProperties.SetName(choice, $"{label}：{option.Name}");
+            AutomationProperties.SetHelpText(choice, option.Description);
+            choice.Checked += (_, _) =>
+            {
+                if (!updating) Preview(select(option.Id));
+            };
+            panel.Children.Add(choice);
+        }
     }
 
     private void Populate()
     {
+        static void Select(Panel panel, string id)
+        {
+            foreach (RadioButton choice in panel.Children)
+                choice.IsChecked = (string)choice.Tag == id;
+        }
+
         updating = true;
         try
         {
-            foreach (RadioButton choice in decoderChoices)
-                choice.IsChecked = string.Equals((string)choice.Tag, Settings.DecoderMode, StringComparison.OrdinalIgnoreCase);
-            foreach (RadioButton choice in qualityChoices)
-                choice.IsChecked = string.Equals((string)choice.Tag, Settings.QualityPreset, StringComparison.OrdinalIgnoreCase);
+            Select(EnhancementModesPanel, Settings.EnhancementMode);
+            Select(QualityModesPanel, Settings.QualityPreset);
+            Select(DecoderModesPanel, Settings.DecoderMode);
         }
         finally { updating = false; }
         UpdateSummary();
     }
 
-    private void Choice_Checked(object sender, RoutedEventArgs e)
+    private void Preview(VideoPlaybackSettings next)
     {
-        if (!ready || updating) return;
-        var next = (Settings with
-        {
-            DecoderMode = decoderChoices.FirstOrDefault(choice => choice.IsChecked == true)?.Tag as string ?? Settings.DecoderMode,
-            QualityPreset = qualityChoices.FirstOrDefault(choice => choice.IsChecked == true)?.Tag as string ?? Settings.QualityPreset,
-        }).Normalize();
         if (next == Settings) return;
         Settings = next;
         UpdateSummary();
@@ -94,9 +98,10 @@ public partial class VideoSettingsWindow : Window
 
     private void UpdateSummary()
     {
+        string enhancement = VideoPlaybackOptions.EnhancementModes.First(option => option.Id == Settings.EnhancementMode).Name;
         string decoder = VideoPlaybackOptions.Decoders.First(option => option.Id == Settings.DecoderMode).Name;
         string quality = VideoPlaybackOptions.QualityPresets.First(option => option.Id == Settings.QualityPreset).Name;
-        SelectionSummary.Text = $"你的选择：{decoder} · {quality}";
+        SelectionSummary.Text = $"已选　{enhancement} · {quality} · {decoder}";
     }
 
     private void RestoreDefaults_Click(object sender, RoutedEventArgs e)

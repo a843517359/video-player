@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/LocalPlayer/Playback/VideoPlaybackSettings.cs" Link="VideoPlaybackSettings.cs" />
+    <Compile Include="../../src/LocalPlayer/Playback/EnhancementPlan.cs" Link="EnhancementPlan.cs" />
   </ItemGroup>
 </Project>

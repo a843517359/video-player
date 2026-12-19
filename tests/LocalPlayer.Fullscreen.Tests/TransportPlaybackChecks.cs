@@ -24,7 +24,7 @@ internal static partial class Program
         });
         var (window, _) = NewWindow();
         var player = (MpvPlayer)Field(window, "_player")!;
-        PlayerSnapshot? State() => Field(window, "_snapshot") as PlayerSnapshot;
+        PlayerSnapshot? State() => window.Playback.Snapshot;
         void KeyAction(Key key, bool held = false) =>
             True((bool)Invoke(window, "HandleShortcut", key, ModifierKeys.None, held)!, $"Key not handled: {key}");
         void Wait(int ms)
@@ -52,24 +52,36 @@ internal static partial class Program
             PumpUntil(() => State()?.IsPaused == true, "Pause did not take effect.");
             player.Seek(1);
             PumpUntil(() => Math.Abs((State()?.Position ?? -1) - 1) < .11, "Failed initial positioning.");
+            ((Slider)Element(window, "VolumeSlider")).Value = 43;
             Wait(1450);
             var plain = Capture("plain");
-            ((Slider)Element(window, "VolumeSlider")).Value = 43;
+            KeyAction(Key.Up);
+            PumpUntil(() => State() is { Volume: 48, IsPaused: true }, "Up did not raise mpv volume by 5.");
             Wait(140);
             var osd = Capture("volume");
             True(!plain.SequenceEqual(osd), "Native volume OSD has not appeared on the paused frame.");
+            KeyAction(Key.Down);
+            PumpUntil(() => State() is { Volume: 43, IsPaused: true }, "Down did not restore mpv volume.");
             Wait(1500);
             True(plain.SequenceEqual(Capture("cleared")), "Volume feedback remained after its timeout.");
             KeyAction(Key.Right);
-            KeyAction(Key.Right, true);
             PumpUntil(() => State() is { IsPaused: true, Position: > 3.89 and < 4.11 }, "Right key must advance 3s once.");
             Capture("seek");
+            Wait(380);
+            KeyAction(Key.Right, true);
+            KeyAction(Key.Right, true);
+            PumpUntil(() => State() is { IsPaused: true, Position: > 6.89 and < 7.11 }, "Held Right must advance again, with rapid repeats limited.");
             KeyAction(Key.Left);
-            PumpUntil(() => State() is { IsPaused: true, Position: > .89 and < 1.11 }, "Left key must rewind 3s.");
+            PumpUntil(() => State() is { IsPaused: true, Position: > 3.89 and < 4.11 }, "Left key must rewind 3s.");
+            Wait(380);
+            KeyAction(Key.Left, true);
+            PumpUntil(() => State() is { IsPaused: true, Position: > .89 and < 1.11 }, "Held Left must rewind again.");
+            Wait(400);
+            True(State() is { IsPaused: true, Position: > .89 and < 1.11 }, "Seeking continued after key release.");
             ((ComboBox)Element(window, "SpeedPicker")).SelectedIndex = 4;
             PumpUntil(() => State()?.Speed == 1.5, "Speed did not change.");
             Capture("speed");
         }
-        finally { Invoke(window, "Window_Closing", window, new CancelEventArgs()); }
+        finally { ShutdownWindow(window); }
     }
 }

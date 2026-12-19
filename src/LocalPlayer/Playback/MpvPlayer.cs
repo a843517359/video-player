@@ -12,8 +12,14 @@ namespace LocalPlayer.Playback;
 /// Owns an embedded libmpv instance. Events are raised on its worker thread;
 /// UI subscribers must dispatch to their own UI thread without blocking this thread.
 /// </summary>
-public sealed partial class MpvPlayer : IDisposable
+public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
 {
+    internal const int KeyboardRepeatDelayMs = 350;
+    internal const int KeyboardRepeatRate = 8;
+
+    internal static bool IsRepeatableAction(string action) =>
+        action is "seek-back" or "seek-forward" or "volume-up" or "volume-down";
+
     private static readonly HashSet<string> AllowedUserActions = new(StringComparer.Ordinal)
     {
         "toggle-fullscreen", "exit-fullscreen", "toggle-controls", "toggle-pause", "seek-back", "seek-forward", "toggle-mute",
@@ -34,6 +40,7 @@ public sealed partial class MpvPlayer : IDisposable
     private IReadOnlyList<SubtitleTrack> _subtitleTracks = Array.Empty<SubtitleTrack>();
     private SubtitleStyleSettings _subtitleStyle = new();
     private VideoPlaybackSettings _videoSettings = new();
+    private HardwareCodecList _hardwareCodecs = new(null);
 
     public event Action<PlayerSnapshot>? SnapshotChanged;
     public event Action? FileLoaded;
@@ -78,6 +85,7 @@ public sealed partial class MpvPlayer : IDisposable
                 SetOption("load-scripts", "no");
                 SetOptionalOption("ytdl", "no");
                 SetOption("terminal", "no");
+                ObserveRenderer();
                 SetOption("idle", "yes");
                 SetOptionalOption("osc", "no");
                 SetOptionalOption("osd-font", "Microsoft YaHei UI");
@@ -87,6 +95,9 @@ public sealed partial class MpvPlayer : IDisposable
                 SetOption("input-default-bindings", "no");
                 SetOption("input-builtin-bindings", "no");
                 SetOption("input-vo-keyboard", "yes");
+                // Limit held keys at their source so exact seeks do not queue behind a slow decoder.
+                SetOption("input-ar-delay", KeyboardRepeatDelayMs.ToString(CultureInfo.InvariantCulture));
+                SetOption("input-ar-rate", KeyboardRepeatRate.ToString(CultureInfo.InvariantCulture));
                 SetOption("input-media-keys", "no");
                 SetOption("input-builtin-drag-and-drop", "no");
                 SetOption("drag-and-drop", "auto");
@@ -101,6 +112,7 @@ public sealed partial class MpvPlayer : IDisposable
                 SetOption("volume-max", "130");
                 SetOption("screenshot-format", "png");
                 Check(_native.Initialize(_handle), "初始化播放内核");
+                _hardwareCodecs = new(ReadString("options/hwdec-codecs"));
                 ApplySubtitleStyleCore(_subtitleStyle);
                 ApplyVideoRenderOptions(_videoSettings.QualityPreset);
                 ApplyCachedAudioSettings();
@@ -112,7 +124,7 @@ public sealed partial class MpvPlayer : IDisposable
                 foreach (var property in new[]
                 {
                     "pause", "time-pos", "duration", "volume", "speed",
-                    "hwdec-current", "track-list", "sid", "secondary-sid", "idle-active",
+                    "hwdec-current", "video-format", "track-list", "sid", "secondary-sid", "idle-active",
                     "aid", "current-tracks/audio/audio-channels"
                 })
                 {
@@ -144,6 +156,12 @@ public sealed partial class MpvPlayer : IDisposable
     public PlaybackSession Open(string path, double startSeconds = 0, bool waitForSubtitles = false)
     {
         path = ExistingFile(path, "视频");
+        return OpenExisting(path, startSeconds, waitForSubtitles);
+    }
+
+    // UI callers already resolved and checked the file on a background thread.
+    internal PlaybackSession OpenExisting(string path, double startSeconds, bool waitForSubtitles)
+    {
         EnsureFinite(startSeconds, nameof(startSeconds));
         lock (_gate)
         {
@@ -160,6 +178,7 @@ public sealed partial class MpvPlayer : IDisposable
             _subtitleTracksDirty = true;
             _subtitleTracks = Array.Empty<SubtitleTrack>();
             var entryId = LoadFileWithEntryId(path);
+            ResetFileEnhancement();
             _currentSession = new PlaybackSession(checked(++_generation), entryId, path);
             ResetAudioOutputState();
             return _currentSession;
@@ -217,6 +236,9 @@ public sealed partial class MpvPlayer : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_initialized)
             {
+                if (_videoSettings.EnhancementMode != settings.EnhancementMode ||
+                    _videoSettings.DecoderMode != settings.DecoderMode)
+                    ResetEnhancement();
                 ApplyVideoRenderOptions(settings.QualityPreset);
                 if (!string.Equals(_videoSettings.DecoderMode, settings.DecoderMode, StringComparison.Ordinal))
                     SetProperty("hwdec", settings.DecoderMode);
@@ -234,6 +256,11 @@ public sealed partial class MpvPlayer : IDisposable
     public void AddSubtitle(string path, bool select = true)
     {
         path = ExistingFile(path, "字幕");
+        AddExistingSubtitle(path, select);
+    }
+
+    internal void AddExistingSubtitle(string path, bool select = true)
+    {
         lock (_gate)
         {
             EnsureInitialized();
@@ -382,35 +409,10 @@ public sealed partial class MpvPlayer : IDisposable
         }
     }
 
-    // mpv_command accepts a NULL-terminated char**. Individual UTF-8 arguments
-    // are passed directly, so spaces, quotes and mpv property syntax in filenames
-    // are never interpreted as an input.conf command string.
-    private void CommandCore(params string[] arguments) =>
-        WithCommandArguments(arguments, pointer => Check(_native!.Command(_handle, pointer), $"执行 {arguments[0]}"));
-
-    private static void WithCommandArguments(string[] arguments, Action<IntPtr> execute)
+    private void CommandCore(params string[] arguments)
     {
-        var strings = new IntPtr[arguments.Length];
-        var array = Marshal.AllocHGlobal((arguments.Length + 1) * IntPtr.Size);
-        try
-        {
-            for (var i = 0; i < arguments.Length; i++)
-            {
-                if (arguments[i].Contains('\0'))
-                    throw new ArgumentException("命令参数不能包含空字符。", nameof(arguments));
-                strings[i] = Marshal.StringToCoTaskMemUTF8(arguments[i]);
-                Marshal.WriteIntPtr(array, i * IntPtr.Size, strings[i]);
-            }
-            Marshal.WriteIntPtr(array, arguments.Length * IntPtr.Size, IntPtr.Zero);
-            execute(array);
-        }
-        finally
-        {
-            foreach (var pointer in strings)
-                if (pointer != IntPtr.Zero)
-                    Marshal.FreeCoTaskMem(pointer);
-            Marshal.FreeHGlobal(array);
-        }
+        using var args = new MpvCommandArguments(arguments);
+        Check(_native!.Command(_handle, args.Pointer), $"执行 {arguments[0]}");
     }
 
     private void SetOption(string name, string value) =>
@@ -432,6 +434,7 @@ public sealed partial class MpvPlayer : IDisposable
             ("ESC", "exit-fullscreen"), ("MBTN_LEFT_DBL", "toggle-fullscreen"),
             ("h", "toggle-controls"), ("H", "toggle-controls"), ("Shift+h", "toggle-controls"),
             ("SPACE", "toggle-pause"), ("LEFT", "seek-back"), ("RIGHT", "seek-forward"),
+            ("UP", "volume-up"), ("DOWN", "volume-down"),
             ("m", "toggle-mute"), ("M", "toggle-mute")
         };
         var fixedMouse = new (string Key, string Action)[]
@@ -441,7 +444,7 @@ public sealed partial class MpvPlayer : IDisposable
         };
         var configured = (_customShortcuts ?? bindings).Concat(fixedMouse).GroupBy(binding => binding.Key, StringComparer.Ordinal).Select(group => group.Last());
         var contents = string.Join('\n', configured.Select(binding =>
-            $"{binding.Key} {(binding.Action is "volume-up" or "volume-down" ? "repeatable " : "")}script-message-to {client} localplayer-action {binding.Action}"));
+            $"{binding.Key} {(IsRepeatableAction(binding.Action) ? "repeatable " : "")}script-message-to {client} localplayer-action {binding.Action}"));
         // Force bindings remain enabled with input-default-bindings=no. An
         // exclusive section prevents other native bindings from taking over.
         CommandCore("define-section", "localplayer_app", contents, "force");
@@ -502,16 +505,21 @@ public sealed partial class MpvPlayer : IDisposable
 
         var sid = ReadString("sid");
         var selected = long.TryParse(sid, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) ? id : -1;
+        var decoder = ReadString("hwdec-current");
         return new PlayerSnapshot(
             ReadString("pause") == "yes",
             Math.Max(0, ReadNumber("time-pos")),
             Math.Max(0, ReadNumber("duration")),
             ReadNumber("volume", 100),
             ReadNumber("speed", 1),
-            ReadString("hwdec-current") ?? "no",
+            decoder ?? "no",
             _subtitleTracks,
             selected)
         {
+            SubtitleRevision = _subtitleRevision,
+            UnsupportedHardwareCodec = decoder == "no"
+                ? _hardwareCodecs.UnsupportedCodec(_videoSettings.DecoderMode, decoder, ReadString("video-format"))
+                : null,
             SelectedSecondarySubtitleId = long.TryParse(ReadString("secondary-sid"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var secondary) ? secondary : -1
         };
     }
@@ -592,6 +600,9 @@ public sealed partial class MpvPlayer : IDisposable
                 {
                     case 1: // MPV_EVENT_SHUTDOWN
                         return;
+                    case 2: // MPV_EVENT_LOG_MESSAGE
+                        ProcessRendererLog(current.Data);
+                        break;
                     case 6: // MPV_EVENT_START_FILE
                         ProcessStartFile(current.Data);
                         dirty = true;
@@ -606,6 +617,9 @@ public sealed partial class MpvPlayer : IDisposable
                         break;
                     case 16: // MPV_EVENT_CLIENT_MESSAGE
                         ProcessClientMessage(current.Data);
+                        break;
+                    case 17: // MPV_EVENT_VIDEO_RECONFIG
+                        dirty = true;
                         break;
                     case 18: // MPV_EVENT_AUDIO_RECONFIG
                         RefreshAudioChannelFilter();
@@ -628,7 +642,7 @@ public sealed partial class MpvPlayer : IDisposable
 
                 if (_recoverySession is not null && TryRecoverOverflow()) dirty = true;
                 var elapsed = Stopwatch.GetElapsedTime(lastSnapshot);
-                if ((dirty && elapsed.TotalMilliseconds >= 200) || elapsed.TotalSeconds >= 1)
+                if (((dirty || _refreshEnhancement) && elapsed.TotalMilliseconds >= 200) || elapsed.TotalSeconds >= 1)
                 {
                     PlayerSnapshot? snapshot = null;
                     lock (_gate)
@@ -637,7 +651,12 @@ public sealed partial class MpvPlayer : IDisposable
                         {
                             RefreshAudioChannelFilterCore();
                             snapshot = ReadSessionSnapshot();
-                            if (snapshot is not null) CheckAudioOutput(snapshot);
+                            if (snapshot is not null)
+                            {
+                                snapshot = snapshot with { Enhancement = UpdateEnhancement(snapshot) };
+                                CheckAudioOutput(snapshot);
+                            }
+                            else _refreshEnhancement = false;
                         }
                     }
                     if (snapshot is not null)
@@ -696,22 +715,28 @@ public sealed partial class MpvPlayer : IDisposable
 
     private static string Number(double number) => number.ToString("R", CultureInfo.InvariantCulture);
 
+    // Taking _gate can itself block behind a native command, even before Join.
+    // Keep the whole wait off the Dispatcher. Native teardown stays on the
+    // event worker, and every caller waits for that same worker to finish.
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
     public void Dispose()
     {
         Thread? thread;
         lock (_gate)
         {
-            if (_disposed)
-                return;
-            _disposed = true;
-            _initialized = false;
-            _currentSession = null;
-            _stopRequested = true;
             thread = _eventThread;
-            if (_handle != IntPtr.Zero)
-                _native!.Wakeup(_handle);
-            if (thread is null)
-                ReleaseNative();
+            if (!_disposed)
+            {
+                _disposed = true;
+                _initialized = false;
+                _currentSession = null;
+                _stopRequested = true;
+                if (_handle != IntPtr.Zero)
+                    _native!.Wakeup(_handle);
+                if (thread is null)
+                    ReleaseNative();
+            }
         }
 
         // The worker owns native teardown. Never destroy a handle concurrently
@@ -724,6 +749,9 @@ public sealed partial class MpvPlayer : IDisposable
     private void ReleaseNative()
     {
         _currentSession = null;
+        _recoverySession = null;
+        _amdRenderer = false;
+        ResetFileEnhancement();
         _eventEntryId = -1;
         _channelFilterInstalled = false;
         _channelFilterSource = null;

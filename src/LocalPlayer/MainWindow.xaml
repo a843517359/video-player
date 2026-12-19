@@ -1,38 +1,76 @@
 <Window x:Class="LocalPlayer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LocalPlayer"
         xmlns:views="clr-namespace:LocalPlayer.Views"
-        Title="本地播放器" Width="1280" Height="820" MinWidth="940" MinHeight="650"
+        xmlns:controls="clr-namespace:LocalPlayer.Controls"
+        Title="{x:Static local:App.PlayerTitle}" Icon="/LocalPlayer;component/Assets/LocalPlayer.ico"
+        Width="1280" Height="820" MinWidth="940" MinHeight="650"
         WindowStartupLocation="CenterScreen" Background="{StaticResource PageBackground}"
         Foreground="{StaticResource PrimaryText}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13"
-        AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver"
+        AllowDrop="True" PreviewDragEnter="Window_DragOver" PreviewDragOver="Window_DragOver" PreviewDrop="Window_Drop"
         Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown">
   <Grid x:Name="RootLayout">
     <Grid.RowDefinitions><RowDefinition Height="76" /><RowDefinition Height="*" /><RowDefinition Height="120" /><RowDefinition Height="34" /></Grid.RowDefinitions>
     <Grid x:Name="Header" Margin="24,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-        <Border Width="36" Height="36" Background="{StaticResource Accent}" CornerRadius="10" Margin="0,0,12,0">
-          <TextBlock Text="▶" FontSize="19" Foreground="{StaticResource AccentText}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2,0,0,0" />
-        </Border>
-        <StackPanel><TextBlock Text="本地播放器" FontSize="18" FontWeight="SemiBold" /><TextBlock Text="LOCAL PLAYER" FontSize="10" Foreground="{StaticResource MutedText}" Margin="0,3,0,0" /></StackPanel>
+        <Image Source="{StaticResource PlayerMark}" Width="36" Height="36" Margin="0,0,12,0" />
+        <StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <TextBlock x:Name="PlayerNameText" Text="{x:Static local:App.PlayerName}" FontSize="18" FontWeight="SemiBold" />
+            <Border Margin="8,0,0,0" VerticalAlignment="Center" Background="{StaticResource AccentTint}" Padding="6,1" CornerRadius="5">
+              <TextBlock x:Name="PlayerVersionText" Text="{x:Static local:App.VersionLabel}" Foreground="{StaticResource Accent}"
+                         FontFamily="Segoe UI" FontSize="12" FontWeight="SemiBold" />
+            </Border>
+          </StackPanel>
+          <TextBlock Text="L O C A L   P L A Y E R" FontFamily="Segoe UI" FontSize="9" Foreground="{StaticResource Accent}" Margin="1,2,0,0" />
+        </StackPanel>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-        <Button x:Name="VideoSettingsButton" Content="画质 / 解码" Click="VideoSettings_Click" Margin="0,0,10,0" ToolTip="选择画质预设和硬件解码方式" />
-        <Button Content="打开文件夹" Click="OpenFolder_Click" Margin="0,0,10,0" ToolTip="将文件夹中的视频加入播放队列" />
-        <Button Content="＋ 打开视频" Click="OpenVideo_Click" Style="{StaticResource AccentButton}" ToolTip="Ctrl+O · 支持多选" />
+        <Button x:Name="SidebarToggleButton" Style="{StaticResource QuietButton}" Click="SidebarToggle_Click" Margin="0,0,10,0"
+                AutomationProperties.Name="{Binding Text, ElementName=SidebarToggleText}">
+          <StackPanel Orientation="Horizontal">
+            <Path Width="18" Height="16" VerticalAlignment="Center" Margin="0,0,7,0"
+                  Data="M3,1 H15 Q17,1 17,3 V13 Q17,15 15,15 H3 Q1,15 1,13 V3 Q1,1 3,1 Z M11,1 V15"
+                  Stroke="{StaticResource MutedText}" StrokeThickness="1.5" />
+            <TextBlock x:Name="SidebarToggleText" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="VideoSettingsButton" Click="VideoSettings_Click" Style="{StaticResource QuietButton}"
+                Margin="0,0,10,0" ToolTip="选择画质预设和硬件解码方式" AutomationProperties.Name="画质与解码">
+          <StackPanel Orientation="Horizontal">
+            <Path Data="M1,4 H5 M9,4 H17 M1,13 H10 M14,13 H17 M5,2 H9 V6 H5 Z M10,11 H14 V15 H10 Z"
+                  Stroke="{StaticResource MutedText}" StrokeThickness="1.5" StrokeLineJoin="Round" Margin="0,0,7,0" VerticalAlignment="Center" />
+            <TextBlock Text="画质与解码" />
+          </StackPanel>
+        </Button>
+        <Border Background="{StaticResource BorderColor}" Width="1" Height="20" Margin="0,0,18,0" />
+        <Button Click="OpenFolder_Click" Margin="0,0,10,0" ToolTip="将文件夹中的视频加入播放队列" AutomationProperties.Name="打开文件夹">
+          <StackPanel Orientation="Horizontal">
+            <Path Data="M1,4 Q1,2 3,2 H7 L10,5 H17 Q19,5 19,7 V14 Q19,16 17,16 H3 Q1,16 1,14 Z M1,7 H19"
+                  Stroke="{StaticResource PrimaryText}" StrokeThickness="1.4" Margin="0,0,8,0" VerticalAlignment="Center" />
+            <TextBlock Text="打开文件夹" />
+          </StackPanel>
+        </Button>
+        <Button Click="OpenVideo_Click" Style="{StaticResource AccentButton}" ToolTip="Ctrl+O · 支持多选" AutomationProperties.Name="打开视频">
+          <StackPanel Orientation="Horizontal">
+            <Path Data="M1,8 H15 M8,1 V15" Stroke="{StaticResource AccentText}" StrokeThickness="1.8" Margin="0,0,7,0" VerticalAlignment="Center" />
+            <TextBlock Text="打开视频" />
+          </StackPanel>
+        </Button>
       </StackPanel>
     </Grid>
 
     <Grid x:Name="ContentBody" Grid.Row="1" Margin="24,0,24,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition x:Name="SidebarColumn" Width="330" /></Grid.ColumnDefinitions>
       <Grid Margin="0,0,18,0" x:Name="PlaybackPane">
-        <Grid.RowDefinitions><RowDefinition Height="48" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-        <Grid x:Name="VideoHeading">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+        <Grid x:Name="VideoHeading" Height="48" Visibility="Collapsed">
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
           <StackPanel VerticalAlignment="Top" Margin="0,0,16,8">
-            <TextBlock x:Name="MediaTitle" Text="准备好，开始播放" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="MediaFolder" Text="本地视频 · 自动匹配同名字幕" FontSize="11" Foreground="{StaticResource MutedText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="MediaTitle" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            <TextBlock x:Name="MediaFolder" FontSize="11" Foreground="{StaticResource MutedText}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
           </StackPanel>
           <Border Grid.Column="1" Background="{StaticResource AccentTint}" Padding="9,5" CornerRadius="5" VerticalAlignment="Top">
             <TextBlock x:Name="DecoderBadge" Text="自动硬解" FontSize="11" Foreground="{StaticResource Accent}" />
@@ -40,175 +78,226 @@
         </Grid>
         <Border x:Name="VideoSurface" Grid.Row="1" Background="{StaticResource VideoBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="10" MouseLeftButtonDown="VideoSurface_MouseLeftButtonDown">
           <Grid x:Name="VideoContainer" ClipToBounds="True">
+            <Border IsHitTestVisible="False" Visibility="{Binding Visibility, ElementName=EmptyState}" CornerRadius="9">
+              <Border.Background>
+                <RadialGradientBrush Center="0.5,0.4" GradientOrigin="0.5,0.4" RadiusX="0.54" RadiusY="0.68">
+                  <GradientStop Color="#112427" Offset="0" />
+                  <GradientStop Color="#0B1319" Offset="0.62" />
+                  <GradientStop Color="#090D12" Offset="1" />
+                </RadialGradientBrush>
+              </Border.Background>
+            </Border>
             <StackPanel x:Name="EmptyState" TextElement.Foreground="{StaticResource VideoText}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30">
-              <Border x:Name="EmptyStateIcon" Width="78" Height="78" CornerRadius="24" Background="#263352" HorizontalAlignment="Center" Margin="0,0,0,24">
-                <TextBlock Text="▶" FontSize="32" Foreground="{StaticResource VideoAccent}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="5,0,0,0" />
-              </Border>
-              <TextBlock x:Name="EmptyStateTitle" Text="把视频拖到这里" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
-              <TextBlock x:Name="EmptyStateSubtitle" Text="打开即播，同文件夹同名字幕自动加载" Foreground="{StaticResource VideoMutedText}" HorizontalAlignment="Center" Margin="0,12,0,24" />
-              <Button x:Name="EmptyOpenButton" Content="选择本地视频" Click="OpenVideo_Click" Style="{StaticResource AccentButton}" HorizontalAlignment="Center" Padding="28,12" />
-              <TextBlock x:Name="EmptyStateFormats" Text="MKV · MP4 · AVI · MOV · TS · RMVB" Foreground="{StaticResource VideoMutedText}" FontSize="11" HorizontalAlignment="Center" Margin="0,22,0,0" />
+              <Image x:Name="EmptyStateIcon" Source="{StaticResource FilmFrames}" Width="100" Height="78" HorizontalAlignment="Center" Margin="0,0,0,21" />
+              <TextBlock x:Name="EmptyStateTitle" Text="拖入视频，开始播放" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
+              <TextBlock x:Name="EmptyStateSubtitle" Text="自动加载同文件夹内的同名字幕" Foreground="{StaticResource VideoMutedText}" HorizontalAlignment="Center" Margin="0,12,0,24" />
+              <Button x:Name="EmptyOpenButton" Click="OpenVideo_Click" Style="{StaticResource AccentButton}" HorizontalAlignment="Center"
+                      Padding="28,12" ToolTip="Ctrl+O · 支持多选" AutomationProperties.Name="选择本地视频">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="选择本地视频" VerticalAlignment="Center" />
+                  <Path Data="M0,6 H14 M8,0 L14,6 L8,12" Stroke="{StaticResource AccentText}" StrokeThickness="1.6"
+                        StrokeLineJoin="Round" Margin="12,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <TextBlock x:Name="EmptyStateFormats" Text="MKV   ·   MP4   ·   AVI   ·   MOV   ·   TS   ·   RMVB" Foreground="{StaticResource SubtleText}" FontSize="11" FontFamily="Segoe UI" HorizontalAlignment="Center" Margin="0,20,0,0" />
             </StackPanel>
           </Grid>
         </Border>
         <Border x:Name="ActiveSubtitleBar" Grid.Row="2" Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="7" Padding="10,7" Margin="0,10,0,0">
           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-            <TextBlock Text="字幕" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <Border BorderBrush="{DynamicResource Accent}" BorderThickness="1" Padding="4,0" CornerRadius="4" Margin="3,0,10,0" VerticalAlignment="Center" ToolTip="当前字幕">
+              <TextBlock Text="CC" FontFamily="Segoe UI" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource Accent}" />
+            </Border>
             <TextBlock Grid.Column="1" x:Name="ActiveSubtitleStrip" Text="尚未打开视频" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="12" AutomationProperties.Name="当前播放字幕" />
-            <Button Grid.Column="2" Content="样式设置" Click="SubtitleStyle_Click" Padding="10,4" MinHeight="28" Margin="10,0,0,0" ToolTip="设置字幕字体、大小、颜色与位置" />
+            <Button Grid.Column="2" Content="字幕样式" Style="{StaticResource QuietButton}" Foreground="{DynamicResource Accent}" Click="SubtitleStyle_Click" Padding="10,4" MinHeight="28" Margin="10,0,0,0" ToolTip="设置字幕字体、大小、颜色与位置" />
           </Grid>
         </Border>
       </Grid>
 
-      <Border Grid.Column="1" x:Name="Sidebar" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="10" Padding="18">
+      <Border Grid.Column="1" x:Name="Sidebar" Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="12" Padding="16,10,16,14">
         <TabControl x:Name="SidebarTabs" Style="{StaticResource SidebarTabControl}" SelectedIndex="0" SelectionChanged="SidebarTabs_SelectionChanged" AutomationProperties.Name="字幕和播放队列">
-          <TabItem x:Name="SubtitlesTab" Header="字幕" AutomationProperties.Name="字幕">
-            <ScrollViewer x:Name="SubtitleTabScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
-              <StackPanel>
-          <StackPanel>
-            <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <TextBlock Text="字幕设置" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Content="恢复自动选择" Click="RestoreAutoSubtitles_Click" Padding="10,5" MinHeight="30" ToolTip="清除本片的主字幕指定或关闭状态，重新按语言偏好选择" />
-            </Grid>
-            <Border x:Name="ActiveSubtitleCard" Background="{StaticResource AccentTint}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
-              <StackPanel>
-                <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                  <TextBlock Text="当前主字幕" FontSize="11" Foreground="{StaticResource MutedText}" />
-                  <TextBlock Grid.Column="1" x:Name="ActiveSubtitleState" Text="未打开视频" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
-                </Grid>
-                <TextBlock x:Name="ActiveSubtitleName" Text="尚未打开视频" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" LineHeight="20" Margin="0,8,0,0" MaxHeight="60" AutomationProperties.Name="当前字幕文件名" />
-                <TextBlock x:Name="ActiveSubtitleDetails" Text="播放后会在这里显示实际选中的字幕" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" />
-                <Button x:Name="CopySubtitlePathButton" Content="复制完整路径" Click="CopySubtitlePath_Click" IsEnabled="False" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,5" MinHeight="24" Margin="0,3,0,0" FontSize="11" />
-                <StackPanel x:Name="ActiveSecondaryGroup" Visibility="Collapsed">
-                  <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource BorderColor}" Margin="0,6,0,9" />
-                  <TextBlock Text="第二字幕" FontSize="11" Foreground="{StaticResource MutedText}" />
-                  <TextBlock x:Name="ActiveSecondaryName" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" LineHeight="20" Margin="0,5,0,0" MaxHeight="60" AutomationProperties.Name="第二字幕文件名" />
-                  <TextBlock x:Name="ActiveSecondaryDetails" TextWrapping="Wrap" FontSize="11" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" />
-                  <Button x:Name="CopySecondaryPathButton" Content="复制第二字幕路径" Click="CopySubtitlePath_Click" IsEnabled="False" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,5" MinHeight="24" Margin="0,3,0,0" FontSize="11" />
-                </StackPanel>
+          <TabItem x:Name="SubtitlesTab" AutomationProperties.Name="字幕">
+            <TabItem.Header>
+              <StackPanel Orientation="Horizontal">
+                <Path Data="M3,1 H15 Q17,1 17,3 V13 Q17,15 15,15 H3 Q1,15 1,13 V3 Q1,1 3,1 Z M4,7 H7 M9,7 H14 M4,11 H14"
+                      Stroke="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource Self}}" StrokeThickness="1.4"
+                      Margin="0,0,7,0" VerticalAlignment="Center" />
+                <TextBlock Text="字幕" VerticalAlignment="Center" />
               </StackPanel>
-            </Border>
-            <DockPanel Margin="0,0,0,4">
-              <Button DockPanel.Dock="Right" Content="样式…" Click="SubtitleStyle_Click" MinHeight="24" Padding="8,3" FontSize="11" ToolTip="设置主字幕样式" AutomationProperties.Name="主字幕样式" />
-              <TextBlock Text="主字幕" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-            </DockPanel>
-            <ComboBox x:Name="SubtitlePicker" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="SubtitlePicker_SelectionChanged" ToolTip="切换外置或内嵌字幕" AutomationProperties.Name="字幕轨道" />
-            <DockPanel Margin="0,9,0,4">
-              <Button DockPanel.Dock="Right" Content="样式…" Click="SecondaryStyle_Click" MinHeight="24" Padding="8,3" FontSize="11" ToolTip="设置第二字幕样式" AutomationProperties.Name="第二字幕样式" />
-              <TextBlock Text="第二字幕" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-            </DockPanel>
-            <ComboBox x:Name="SecondarySubtitlePicker" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="SecondaryPicker_SelectionChanged" ToolTip="选择不同于主字幕的另一条轨道" AutomationProperties.Name="第二字幕轨道" />
-            <TextBlock x:Name="SubtitleStatus" Text="播放后自动扫描同目录" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,9,0,0" />
-            <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-              <Button Content="添加字幕" Click="AddSubtitle_Click" Padding="8,7" Margin="0,0,4,0" />
-              <Button Grid.Column="1" Content="重新扫描" Click="Rescan_Click" Padding="8,7" Margin="4,0,0,0" />
-            </Grid>
-            <Button Content="查找与语言偏好…" Click="SubtitlePreferences_Click" HorizontalAlignment="Stretch" Margin="0,8,0,0" />
-          </StackPanel>
-          <Expander Header="编码与字幕延迟" Margin="0,14,0,0" Foreground="{StaticResource MutedText}">
-            <StackPanel Margin="0,10,0,0">
-            <ComboBox x:Name="EncodingPicker" Margin="0,0,0,12" SelectionChanged="EncodingPicker_SelectionChanged" ToolTip="出现乱码时手动选择字幕编码" AutomationProperties.Name="字幕编码">
-              <ComboBoxItem Content="编码：自动检测" Tag="auto" IsSelected="True" /><ComboBoxItem Content="编码：UTF-8" Tag="utf-8" /><ComboBoxItem Content="编码：GB18030 / GBK" Tag="gb18030" /><ComboBoxItem Content="编码：UTF-16" Tag="utf-16" />
-              <ComboBoxItem Content="编码：Big5（繁体中文）" Tag="big5" /><ComboBoxItem Content="编码：Shift-JIS（日文）" Tag="shift_jis" /><ComboBoxItem Content="编码：Windows-1252（西欧）" Tag="windows-1252" />
-            </ComboBox>
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <TextBlock Text="主字幕延迟" Foreground="{StaticResource MutedText}" VerticalAlignment="Center" />
-              <TextBlock x:Name="SubtitleDelayText" Grid.Column="1" Text="0.0 秒" VerticalAlignment="Center" />
-            </Grid>
-            <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-              <Button Content="− 0.1" Click="DelayEarlier_Click" Padding="4,6" Margin="0,0,4,0" ToolTip="字幕提前 0.1 秒" />
-              <Button Grid.Column="1" Content="重置" Click="DelayReset_Click" Padding="4,6" Margin="2,0" />
-              <Button Grid.Column="2" Content="＋ 0.1" Click="DelayLater_Click" Padding="4,6" Margin="4,0,0,0" ToolTip="字幕延后 0.1 秒" />
-            </Grid>
-            <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-              <TextBlock Text="第二字幕延迟" Foreground="{StaticResource MutedText}" VerticalAlignment="Center" />
-              <TextBlock x:Name="SecondaryDelayText" Grid.Column="1" Text="0.0 秒" VerticalAlignment="Center" />
-            </Grid>
-            <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
-              <Button Content="− 0.1" Click="SecondaryEarlier_Click" Padding="4,6" Margin="0,0,4,0" ToolTip="第二字幕提前 0.1 秒" />
-              <Button Grid.Column="1" Content="重置" Click="SecondaryReset_Click" Padding="4,6" Margin="2,0" />
-              <Button Grid.Column="2" Content="＋ 0.1" Click="SecondaryLater_Click" Padding="4,6" Margin="4,0,0,0" ToolTip="第二字幕延后 0.1 秒" />
-            </Grid>
-            </StackPanel>
-          </Expander>
-
+            </TabItem.Header>
+            <ScrollViewer x:Name="SubtitleTabScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Foreground="{StaticResource PrimaryText}" FontWeight="Normal" Padding="0,0,8,0">
+              <StackPanel>
+                <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                  <TextBlock Text="字幕轨道" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Content="恢复自动选择" Style="{StaticResource QuietButton}" Foreground="{StaticResource Accent}" FontSize="12" Click="RestoreAutoSubtitles_Click" Padding="10,5" MinHeight="30" ToolTip="清除本片的主字幕指定或关闭状态，重新按语言偏好选择" />
+                </Grid>
+                <Border x:Name="ActiveSubtitleCard" Background="{StaticResource AccentTint}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                  <StackPanel>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="当前主字幕" FontSize="12" Foreground="{StaticResource MutedText}" />
+                      <TextBlock Grid.Column="1" x:Name="ActiveSubtitleState" Text="未打开视频" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
+                    </Grid>
+                    <TextBlock x:Name="ActiveSubtitleName" Text="尚未打开视频" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" LineHeight="20" Margin="0,8,0,0" MaxHeight="60" AutomationProperties.Name="当前字幕文件名" />
+                    <TextBlock x:Name="ActiveSubtitleDetails" Text="播放后会在这里显示实际选中的字幕" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" />
+                    <Button x:Name="CopySubtitlePathButton" Content="复制完整路径" Click="CopySubtitlePath_Click" IsEnabled="False" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,5" MinHeight="24" Margin="0,3,0,0" FontSize="12" />
+                    <StackPanel x:Name="ActiveSecondaryGroup" Visibility="Collapsed">
+                      <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource BorderColor}" Margin="0,6,0,9" />
+                      <TextBlock Text="第二字幕" FontSize="12" Foreground="{StaticResource MutedText}" />
+                      <TextBlock x:Name="ActiveSecondaryName" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" LineHeight="20" Margin="0,5,0,0" MaxHeight="60" AutomationProperties.Name="第二字幕文件名" />
+                      <TextBlock x:Name="ActiveSecondaryDetails" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource MutedText}" Margin="0,6,0,0" />
+                      <Button x:Name="CopySecondaryPathButton" Content="复制第二字幕路径" Click="CopySubtitlePath_Click" IsEnabled="False" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,5" MinHeight="24" Margin="0,3,0,0" FontSize="12" />
+                    </StackPanel>
+                  </StackPanel>
+                </Border>
+                <DockPanel Margin="0,0,0,5">
+                  <Button DockPanel.Dock="Right" Content="样式" Style="{StaticResource QuietButton}" Foreground="{StaticResource Accent}" Click="SubtitleStyle_Click" MinHeight="24" Padding="8,3" FontSize="12" ToolTip="设置主字幕样式" AutomationProperties.Name="主字幕样式" />
+                  <TextBlock Text="主字幕" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ComboBox x:Name="SubtitlePicker" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="SubtitlePicker_SelectionChanged" ToolTip="切换外置或内嵌字幕" AutomationProperties.Name="字幕轨道" />
+                <DockPanel Margin="0,13,0,5">
+                  <Button DockPanel.Dock="Right" Content="样式" Style="{StaticResource QuietButton}" Foreground="{StaticResource Accent}" Click="SecondaryStyle_Click" MinHeight="24" Padding="8,3" FontSize="12" ToolTip="设置第二字幕样式" AutomationProperties.Name="第二字幕样式" />
+                  <TextBlock Text="第二字幕" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ComboBox x:Name="SecondarySubtitlePicker" DisplayMemberPath="Name" SelectedValuePath="Id" SelectionChanged="SecondaryPicker_SelectionChanged" ToolTip="选择不同于主字幕的另一条轨道" AutomationProperties.Name="第二字幕轨道" />
+                <TextBlock x:Name="SubtitleStatus" Text="播放后自动扫描同目录" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="12" Margin="0,11,0,0" />
+                <Grid Margin="0,16,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <Button Content="添加字幕" Click="AddSubtitle_Click" Padding="8,7" Margin="0,0,4,0" />
+                  <Button Grid.Column="1" Content="重新扫描" Click="Rescan_Click" Padding="8,7" Margin="4,0,0,0" />
+                </Grid>
+                <Button Content="查找与语言偏好" Click="SubtitlePreferences_Click" HorizontalAlignment="Stretch" Margin="0,8,0,0" />
+                <Expander Header="编码与字幕延迟" Margin="0,14,0,0" Foreground="{StaticResource MutedText}">
+                  <StackPanel Margin="0,10,0,0">
+                    <ComboBox x:Name="EncodingPicker" Margin="0,0,0,12" SelectionChanged="EncodingPicker_SelectionChanged" ToolTip="出现乱码时手动选择字幕编码" AutomationProperties.Name="字幕编码">
+                      <ComboBoxItem Content="编码：自动检测" Tag="auto" IsSelected="True" /><ComboBoxItem Content="编码：UTF-8" Tag="utf-8" /><ComboBoxItem Content="编码：GB18030 / GBK" Tag="gb18030" /><ComboBoxItem Content="编码：UTF-16" Tag="utf-16" />
+                      <ComboBoxItem Content="编码：Big5（繁体中文）" Tag="big5" /><ComboBoxItem Content="编码：Shift-JIS（日文）" Tag="shift_jis" /><ComboBoxItem Content="编码：Windows-1252（西欧）" Tag="windows-1252" />
+                    </ComboBox>
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="主字幕延迟" Foreground="{StaticResource MutedText}" VerticalAlignment="Center" />
+                      <TextBlock x:Name="SubtitleDelayText" Grid.Column="1" Text="0.0 秒" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                      <Button Content="− 0.1" Click="DelayEarlier_Click" Padding="4,6" Margin="0,0,4,0" ToolTip="字幕提前 0.1 秒" />
+                      <Button Grid.Column="1" Content="重置" Click="DelayReset_Click" Padding="4,6" Margin="2,0" />
+                      <Button Grid.Column="2" Content="＋ 0.1" Click="DelayLater_Click" Padding="4,6" Margin="4,0,0,0" ToolTip="字幕延后 0.1 秒" />
+                    </Grid>
+                    <Grid Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <TextBlock Text="第二字幕延迟" Foreground="{StaticResource MutedText}" VerticalAlignment="Center" />
+                      <TextBlock x:Name="SecondaryDelayText" Grid.Column="1" Text="0.0 秒" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                      <Button Content="− 0.1" Click="SecondaryEarlier_Click" Padding="4,6" Margin="0,0,4,0" ToolTip="第二字幕提前 0.1 秒" />
+                      <Button Grid.Column="1" Content="重置" Click="SecondaryReset_Click" Padding="4,6" Margin="2,0" />
+                      <Button Grid.Column="2" Content="＋ 0.1" Click="SecondaryLater_Click" Padding="4,6" Margin="4,0,0,0" ToolTip="第二字幕延后 0.1 秒" />
+                    </Grid>
+                  </StackPanel>
+                </Expander>
               </StackPanel>
             </ScrollViewer>
           </TabItem>
           <TabItem x:Name="PlaylistTab" AutomationProperties.Name="播放队列">
             <TabItem.Header>
               <StackPanel Orientation="Horizontal">
+                <Path Data="M1,2 H13 M1,7 H13 M1,12 H8 M11,10 L17,13 L11,16 Z" StrokeThickness="1.4"
+                      Stroke="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Margin="0,0,7,0" />
                 <TextBlock Text="播放队列" VerticalAlignment="Center" />
                 <Border Background="{StaticResource AccentTint}" CornerRadius="8" Padding="6,1" Margin="6,0,0,0">
                   <TextBlock x:Name="QueueCount" Text="0" Foreground="{StaticResource Accent}" FontSize="10" VerticalAlignment="Center" />
                 </Border>
               </StackPanel>
             </TabItem.Header>
-            <Grid>
+            <Grid TextElement.Foreground="{StaticResource PrimaryText}" TextElement.FontWeight="Normal">
               <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
               <views:QueueTools x:Name="QueueTools" CommandRequested="QueueTools_CommandRequested" SearchChanged="QueueTools_SearchChanged" />
-          <Grid Grid.Row="1" Margin="0,12,0,0">
-            <ListBox x:Name="QueueList" Background="Transparent" BorderThickness="0" Foreground="{StaticResource PrimaryText}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="QueueList_MouseDoubleClick" KeyDown="QueueList_KeyDown" AutomationProperties.Name="播放队列">
-              <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="9,10" /><Setter Property="Margin" Value="0,0,0,4" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Background" Value="Transparent" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Border x:Name="Row" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}"><ContentPresenter /></Border><ControlTemplate.Triggers><Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource AccentTint}" /><Setter Property="Foreground" Value="{StaticResource Accent}" /></Trigger><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource BorderColor}" /><Setter TargetName="Row" Property="BorderThickness" Value="1" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></ListBox.ItemContainerStyle>
-              <ListBox.ItemTemplate>
-                <DataTemplate>
-                  <StackPanel ToolTip="{Binding Path}">
-                  <DockPanel>
-                    <TextBlock Text="▶" ToolTip="正在播放" Margin="0,0,7,0" Foreground="{StaticResource Accent}">
-                      <TextBlock.Style><Style TargetType="TextBlock">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers><DataTrigger Binding="{Binding IsPlaying}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
-                      </Style></TextBlock.Style>
-                    </TextBlock>
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
-                  </DockPanel>
-                  <TextBlock Text="暂不可用 · 文件已移动或设备离线" FontSize="11" Foreground="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap">
-                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsAvailable}" Value="False"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-                  </TextBlock>
-                  </StackPanel>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-            <TextBlock x:Name="QueueEmpty" Text="打开一个视频后，自动列出&#x0a;同文件夹中的其他视频。" Foreground="{StaticResource MutedText}" TextWrapping="Wrap" FontSize="12" IsHitTestVisible="False" Margin="9,12" LineHeight="22" />
-          </Grid>
-          <CheckBox Grid.Row="2" Margin="0,14,0,0" x:Name="AutoNextCheck" Content="播完自动播放下一集" IsChecked="True" Checked="AutoNext_Changed" Unchecked="AutoNext_Changed" />
+              <Grid Grid.Row="1" Margin="0,12,0,0">
+                <ListBox x:Name="QueueList" Background="Transparent" BorderThickness="0" Foreground="{StaticResource PrimaryText}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="QueueList_MouseDoubleClick" KeyDown="QueueList_KeyDown" AutomationProperties.Name="播放队列"
+                         ItemTemplate="{StaticResource QueueEntryTemplate}" />
+                <TextBlock x:Name="QueueEmpty" Text="打开一个视频后，自动列出&#x0a;同文件夹中的其他视频。" Foreground="{StaticResource MutedText}" TextWrapping="Wrap" FontSize="12" IsHitTestVisible="False" Margin="9,12" LineHeight="22" />
+              </Grid>
+              <CheckBox Grid.Row="2" Margin="0,14,0,0" x:Name="AutoNextCheck" Content="播完自动播放下一集" IsChecked="True" Checked="AutoNext_Changed" Unchecked="AutoNext_Changed" />
             </Grid>
           </TabItem>
         </TabControl>
       </Border>
     </Grid>
 
+    <!-- A sibling of the native video host. The Auto row collapses with the dock. -->
+    <Border x:Name="FullscreenDock" Grid.Row="2" Visibility="Collapsed"
+            Background="{DynamicResource OverlayBackground}" TextElement.Foreground="{DynamicResource PrimaryText}"
+            BorderBrush="{DynamicResource BorderColor}" BorderThickness="0,1,0,0" Padding="0,2,0,6">
+      <Border.Resources>
+        <ResourceDictionary Source="Themes/Fullscreen.xaml" />
+      </Border.Resources>
+      <StackPanel x:Name="FullscreenDockPanel" HorizontalAlignment="Left" MaxWidth="1360" />
+    </Border>
+
     <Grid x:Name="PlaybackControls" Grid.Row="2" Margin="24,15,24,0">
-      <Grid.RowDefinitions><RowDefinition Height="30" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="66" /><ColumnDefinition /><ColumnDefinition Width="70" /></Grid.ColumnDefinitions>
-        <TextBlock x:Name="PositionText" Text="00:00" Foreground="{DynamicResource MutedText}" VerticalAlignment="Center" FontFamily="Consolas" />
-        <Slider x:Name="SeekSlider" Grid.Column="1" Minimum="0" Maximum="1" Value="0" IsMoveToPointEnabled="True" IsEnabled="False" PreviewMouseLeftButtonDown="SeekSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="SeekSlider_PreviewMouseLeftButtonUp" LostMouseCapture="SeekSlider_LostMouseCapture" ValueChanged="SeekSlider_ValueChanged" AutomationProperties.Name="播放进度" />
+      <Grid.RowDefinitions><RowDefinition x:Name="SeekRow" Height="30" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+      <Grid x:Name="Timeline"><Grid.ColumnDefinitions><ColumnDefinition Width="66" /><ColumnDefinition /><ColumnDefinition Width="70" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <TextBlock x:Name="PositionText" Text="00:00" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" FontFamily="Consolas" />
+        <controls:PlaybackSlider x:Name="SeekSlider" Grid.Column="1" Style="{StaticResource {x:Type Slider}}"
+                                 Minimum="0" Maximum="1" Value="0" Height="30" Cursor="Hand" IsEnabled="False"
+                                 AdjustmentCompleted="SeekSlider_AdjustmentCompleted" ValueChanged="SeekSlider_ValueChanged"
+                                 AutomationProperties.Name="播放进度" />
         <TextBlock Grid.Column="2" x:Name="DurationText" Text="00:00" Foreground="{DynamicResource MutedText}" VerticalAlignment="Center" HorizontalAlignment="Right" FontFamily="Consolas" />
       </Grid>
       <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition x:Name="TransportStartColumn" Width="*" /><ColumnDefinition x:Name="TransportCenterColumn" Width="Auto" /><ColumnDefinition x:Name="TransportEndColumn" Width="*" /></Grid.ColumnDefinitions>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Button x:Name="MuteButton" Content="音量" Click="Mute_Click" Background="Transparent" Padding="7,7" Margin="0,0,6,0" ToolTip="M · 静音 / 恢复" />
-          <Slider x:Name="VolumeSlider" Width="95" Minimum="0" Maximum="100" Value="75" ValueChanged="VolumeSlider_ValueChanged" IsMoveToPointEnabled="True" AutomationProperties.Name="音量" />
-          <TextBlock x:Name="VolumeText" Text="75%" Width="42" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="11" />
+        <StackPanel x:Name="TransportStart" Orientation="Horizontal" VerticalAlignment="Center">
+          <Thumb x:Name="FullscreenDragHandle" Visibility="Collapsed" Width="28" Height="34" Margin="0,0,8,0"
+                 Cursor="SizeWE" Template="{StaticResource FullscreenDragHandleTemplate}"
+                 ToolTip="左右拖动底栏控件，双击恢复居中" AutomationProperties.Name="水平移动全屏底栏控件"
+                 PreviewMouseLeftButtonDown="FullscreenDragHandle_PreviewMouseLeftButtonDown"
+                 DragStarted="FullscreenOverlay_DragStarted" DragDelta="FullscreenOverlay_DragDelta"
+                 DragCompleted="FullscreenOverlay_DragCompleted" />
+          <Button x:Name="MuteButton" Content="音量" Click="Mute_Click" ContentTemplate="{StaticResource VolumeGlyph}" Style="{StaticResource TransportIcon}" Margin="0,0,6,0" ToolTip="M · 静音 / 恢复" />
+          <controls:PlaybackSlider x:Name="VolumeSlider" Style="{StaticResource {x:Type Slider}}" Width="95" Height="34"
+                                   Minimum="0" Maximum="100" Value="75" Cursor="Hand"
+                                   ValueChanged="VolumeSlider_ValueChanged" AutomationProperties.Name="音量" />
+          <TextBlock x:Name="VolumeText" Text="75%" Width="42" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedText}" FontSize="12" FontFamily="Consolas" />
+          <StackPanel x:Name="FullscreenTools" Grid.Column="3" Visibility="Collapsed" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel.Resources>
+              <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="Margin" Value="6,0,0,0" />
+                <Setter Property="Padding" Value="9,4" />
+              </Style>
+            </StackPanel.Resources>
+            <Button x:Name="SubtitleDetailsButton" Content="字幕  ▴" ToolTip="展开当前字幕与样式设置" Click="SubtitleDetails_Click" />
+            <Button x:Name="DrawerButton" Content="播放队列" ToolTip="打开右侧播放队列" Click="Drawer_Click" />
+            <Button x:Name="HideFullscreenOverlayButton" Content="隐藏" ToolTip="隐藏控制条，鼠标重新移入屏幕底边可唤出" Click="HideFullscreenOverlay_Click" />
+          </StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Button x:Name="PreviousButton" Content="⏮" Click="Previous_Click" Background="Transparent" FontSize="20" Margin="0,0,10,0" ToolTip="上一集" AutomationProperties.Name="上一集" />
-          <Button x:Name="PlayButton" Content="▶" Click="PlayPause_Click" Style="{StaticResource AccentButton}" FontSize="20" Width="66" Height="44" Padding="8" ToolTip="Space · 播放 / 暂停" AutomationProperties.Name="播放或暂停" />
-          <Button x:Name="NextButton" Content="⏭" Click="Next_Click" Background="Transparent" FontSize="20" Margin="10,0,0,0" ToolTip="下一集" AutomationProperties.Name="下一集" />
+          <Button x:Name="PreviousButton" Style="{StaticResource TransportIcon}" Click="Previous_Click" Margin="0,0,12,0" ToolTip="上一集" AutomationProperties.Name="上一集">
+            <Path Fill="{DynamicResource PrimaryText}" Data="M0,0 H3 V16 H0 Z M17,0 V16 L4,8 Z" />
+          </Button>
+          <Button x:Name="PlayButton" Content="▶" ContentTemplate="{StaticResource PlayGlyph}" Style="{StaticResource TransportIcon}"
+                  Click="PlayPause_Click" Background="{StaticResource MintGradient}" Width="46" Height="46"
+                  ToolTip="Space · 播放 / 暂停" AutomationProperties.Name="播放或暂停" />
+          <Button x:Name="NextButton" Style="{StaticResource TransportIcon}" Click="Next_Click" Margin="12,0,0,0" ToolTip="下一集" AutomationProperties.Name="下一集">
+            <Path Fill="{DynamicResource PrimaryText}" Data="M0,0 L13,8 L0,16 Z M14,0 H17 V16 H14 Z" />
+          </Button>
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <ComboBox x:Name="SpeedPicker" Width="88" SelectionChanged="SpeedPicker_SelectionChanged" ToolTip="播放速度" AutomationProperties.Name="播放速度"><ComboBoxItem Content="0.5×" Tag="0.5" /><ComboBoxItem Content="0.75×" Tag="0.75" /><ComboBoxItem Content="1.0×" Tag="1" IsSelected="True" /><ComboBoxItem Content="1.25×" Tag="1.25" /><ComboBoxItem Content="1.5×" Tag="1.5" /><ComboBoxItem Content="2.0×" Tag="2" /></ComboBox>
-          <Button x:Name="VideoSettingsControlButton" Content="画质" Click="VideoSettings_Click" Background="Transparent" Padding="10,8" Margin="6,0,0,0" ToolTip="画质与解码设置" />
-          <Button x:Name="ScreenshotButton" Content="截图" Click="Screenshot_Click" Background="Transparent" Padding="12,8" Margin="6,0,0,0" ToolTip="保存当前视频画面" />
-          <Button x:Name="PlaybackMenuButton" Content="菜单" Click="PlaybackMenu_Click" Background="Transparent" Padding="9,8" Margin="5,0,0,0" ToolTip="播放、声音、字幕、队列和窗口选项" />
-          <Button x:Name="FullscreenButton" Content="全屏" Click="Fullscreen_Click" Background="Transparent" Padding="9,8" Margin="5,0,0,0" ToolTip="双击画面或按 F11 切换全屏，Esc 退出全屏" />
+          <Button x:Name="VideoSettingsControlButton" Content="画质" Click="VideoSettings_Click" Style="{StaticResource QuietButton}" Padding="10,8" Margin="6,0,0,0" ToolTip="画质与解码设置" />
+          <Button x:Name="ScreenshotButton" Click="Screenshot_Click" Style="{StaticResource TransportIcon}" Margin="4,0,0,0" ToolTip="保存当前视频画面" AutomationProperties.Name="截图">
+            <Path Stroke="{DynamicResource PrimaryText}" StrokeThickness="1.6" StrokeLineJoin="Round"
+                  Data="M1,6 Q1,4 3,4 H6 L8,1 H14 L16,4 H19 Q21,4 21,6 V16 Q21,18 19,18 H3 Q1,18 1,16 Z M7,10.5 A4,4 0 1 0 15,10.5 A4,4 0 1 0 7,10.5" />
+          </Button>
+          <Button x:Name="PlaybackMenuButton" Click="PlaybackMenu_Click" Style="{StaticResource TransportIcon}" Margin="4,0,0,0" ToolTip="播放、声音、字幕、队列和窗口选项" AutomationProperties.Name="播放菜单">
+            <Path Stroke="{DynamicResource PrimaryText}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 H18 M1,7 H18 M1,13 H18" />
+          </Button>
+          <Button x:Name="FullscreenButton" Content="全屏" ContentTemplate="{StaticResource ScreenGlyph}" Style="{StaticResource TransportIcon}"
+                  Click="Fullscreen_Click" Margin="4,0,0,0" ToolTip="双击画面或按 F11 切换全屏，Esc 退出全屏" />
         </StackPanel>
       </Grid>
     </Grid>
     <Border x:Name="Footer" Grid.Row="3" BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Padding="24,0">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
         <TextBlock x:Name="StatusText" Text="准备就绪" Foreground="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        <TextBlock Grid.Column="1" Text="右键打开播放菜单　·　F11 全屏" Foreground="{StaticResource SubtleText}" FontSize="10" VerticalAlignment="Center" Margin="16,0,0,0" />
+        <TextBlock Grid.Column="1" Text="右键  播放菜单　　 F11  全屏" Foreground="{StaticResource SubtleText}" FontSize="11" VerticalAlignment="Center" Margin="16,0,0,0" />
       </Grid>
     </Border>
   </Grid>

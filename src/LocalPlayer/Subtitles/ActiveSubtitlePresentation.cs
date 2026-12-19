@@ -60,13 +60,8 @@ public sealed record ActiveSubtitlePresentation(
             if (selected is null)
                 return Inactive("正在确认字幕…", $"正在同步字幕轨道 · 轨道 #{snapshot.SelectedSubtitleId}");
 
-            string fileName = FileName(selected.ExternalPath);
-            string title = selected.IsExternal && fileName.Length > 0 ? fileName : selected.Title?.Trim() ?? "";
-            if (title.Length == 0)
-                title = $"{(selected.IsExternal ? "外置字幕" : "内嵌字幕")} #{selected.Id}";
-
             string language = ResolveLanguage(selected, videoPath);
-            return new("正在显示", title,
+            return new("正在显示", TrackTitle(selected),
                 $"{(selected.IsExternal ? "外置字幕" : "内嵌字幕")} · {language} · 轨道 #{selected.Id}",
                 selected.IsExternal ? selected.ExternalPath ?? "" : "", true);
         }
@@ -74,6 +69,13 @@ public sealed record ActiveSubtitlePresentation(
         return snapshot.SubtitleTracks.Count > 0
             ? Inactive("字幕已关闭", "可从字幕列表选择一条字幕。")
             : Inactive("未发现字幕", "当前视频尚无可用字幕轨道。");
+    }
+
+    internal static string TrackTitle(SubtitleTrack track)
+    {
+        string fileName = FileName(track.ExternalPath);
+        string title = track.IsExternal && fileName.Length > 0 ? fileName : track.Title?.Trim() ?? "";
+        return title.Length > 0 ? title : $"{(track.IsExternal ? "外置字幕" : "内嵌字幕")} #{track.Id}";
     }
 
     private static ActiveSubtitlePresentation Inactive(string state, string details) =>

@@ -25,7 +25,8 @@ function Assert-NativeProvenance {
 function Assert-PublishFiles {
     param([string]$Directory, [string]$ExpectedNativeHash, [string]$ExpectedManifestHash)
     $required = @('LocalPlayer.exe', 'LocalPlayer.dll', 'LocalPlayer.deps.json', 'LocalPlayer.runtimeconfig.json',
-        'README.md', 'THIRD-PARTY-NOTICES.md', 'runtimes\win-x64\native\libmpv-2.dll',
+        'README.md', 'THIRD-PARTY-NOTICES.md', 'Shaders\LocalPlayer-Sharpen.glsl',
+        'runtimes\win-x64\native\libmpv-2.dll',
         'runtimes\win-x64\native\libmpv-source.json',
         'runtimes\win-x64\native\licenses\mpv-Copyright.txt',
         'runtimes\win-x64\native\licenses\mpv-LICENSE.GPL.txt')

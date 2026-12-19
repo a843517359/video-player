@@ -4,6 +4,8 @@ namespace LocalPlayer.Infrastructure;
 
 public sealed partial class PlayerPreferences
 {
+    public const int MaxRestoredQueueEntries = 10_000;
+    public const int MaxRecentFiles = 300;
     public List<string> QueuePaths { get; set; } = [];
     public bool RestoreQueueOnStartup { get; set; } = true;
     public List<RecentPlaybackEntry> RecentFiles { get; set; } = [];
@@ -40,14 +42,14 @@ public sealed partial class PlayerPreferences
     public void NormalizeQueuePreferences()
     {
         QueuePaths = (QueuePaths ?? []).Where(path => !string.IsNullOrWhiteSpace(path))
-            .Distinct(StringComparer.OrdinalIgnoreCase).Take(10000).ToList();
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxRestoredQueueEntries).ToList();
         RecentFiles = (RecentFiles ?? []).Where(item => item is not null && !string.IsNullOrWhiteSpace(item.Path))
             .Select(item => item with
             {
                 Position = double.IsFinite(item.Position) ? Math.Max(0, item.Position) : 0,
                 Duration = double.IsFinite(item.Duration) ? Math.Max(0, item.Duration) : 0
             }).OrderByDescending(item => item.LastPlayedUtc).DistinctBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
-            .Take(300).ToList();
+            .Take(MaxRecentFiles).ToList();
     }
 }
 
@@ -55,10 +57,8 @@ public sealed record RecentPlaybackEntry(string Path, double Position, double Du
 {
     [JsonIgnore] public string Name => System.IO.Path.GetFileName(Path);
     [JsonIgnore] public string Folder => System.IO.Path.GetDirectoryName(Path) ?? "";
-    [JsonIgnore] public bool Exists => System.IO.File.Exists(Path);
-    [JsonIgnore] public string Details => Exists
-        ? $"{LastPlayedUtc.ToLocalTime():MM-dd HH:mm} · {(Position > 0 ? "继续 " + DisplayTime(Position) : "从头播放")}{(Duration > 0 ? " / " + DisplayTime(Duration) : "") }"
-        : $"{LastPlayedUtc.ToLocalTime():MM-dd HH:mm} · 文件已移动或不存在";
+    [JsonIgnore] public string Details =>
+        $"{LastPlayedUtc.ToLocalTime():MM-dd HH:mm} · {(Position > 0 ? "继续 " + DisplayTime(Position) : "从头播放")}{(Duration > 0 ? " / " + DisplayTime(Duration) : "") }";
 
     private static string DisplayTime(double seconds)
     {

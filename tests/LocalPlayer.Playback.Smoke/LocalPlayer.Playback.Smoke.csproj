@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/LocalPlayer/Playback/*.cs" Link="Playback/%(Filename)%(Extension)" />
+    <Content Include="../../src/LocalPlayer/Shaders/LocalPlayer-Sharpen.glsl" Link="Shaders/LocalPlayer-Sharpen.glsl" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/LocalPlayer/Subtitles/SubtitleStyleSettings.cs" Link="Subtitles/SubtitleStyleSettings.cs" />
     <Content Include="../../runtimes/win-x64/native/**/*" Link="runtimes/win-x64/native/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

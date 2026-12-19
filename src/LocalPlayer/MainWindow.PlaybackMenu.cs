@@ -156,7 +156,7 @@ public partial class MainWindow
         AddChoice(view, "收起侧栏", WindowOptions.SidebarHidden, ToggleSidebar);
         AddChoice(view, "精简模式", WindowOptions.Compact, ToggleCompactMode);
         AddChoice(view, "窗口置顶", WindowOptions.AlwaysOnTop, ToggleAlwaysOnTop);
-        AddCommand(view, "画质 / 解码…", () => VideoSettings_Click(this, new()));
+        AddCommand(view, "画质与解码…", () => VideoSettings_Click(this, new()));
         AddCommand(menu, "播放设置与快捷键…", ShowPlaybackPreferences);
         menu.IsOpen = true;
     }
@@ -193,7 +193,7 @@ public partial class MainWindow
     {
         if (!RunPlayer(() => _player.SetAudioDevice(id))) return;
         _preferences.Value.AudioDevice = id;
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
         ShowOsd(id == "auto" ? "正在切回系统默认声音" : "正在切换声音输出");
     }
 
@@ -216,7 +216,7 @@ public partial class MainWindow
         _preferences.Value.PreferredAudioLanguage = language;
         _preferences.Value.PreferredAudioTitle = title;
         _player.SetAudioPreference(language, title);
-        if (!_preferences.Save()) StatusText.Text = "已应用音轨偏好，暂时未能保存到磁盘";
+        _ = SaveInBackgroundAsync();
     }
 
     private void SetPreferredAudio(string language)
@@ -243,7 +243,7 @@ public partial class MainWindow
     {
         if (_fullscreen) SetFullscreen(false);
         Topmost = WindowOptions.AlwaysOnTop = !WindowOptions.AlwaysOnTop;
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
     }
 
     private void SetPlaybackOrder(PlaybackOrder order)
@@ -256,7 +256,7 @@ public partial class MainWindow
         _preferences.Value.PlaybackOrder = order;
         if (_mediaLoaded) RunPlayer(() => _player.SetLoopFile(order == PlaybackOrder.RepeatOne));
         UpdatePlayOrderControls();
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
     }
 
     private void UpdatePlayOrderControls()
@@ -338,11 +338,16 @@ public partial class MainWindow
         var input = new TextBox { Text = initial, Margin = new Thickness(0, 12, 0, 12), Padding = new Thickness(8) };
         System.Windows.Automation.AutomationProperties.SetName(input, title);
         content.Children.Add(input);
-        var error = new TextBlock { Text = "输入值无效或超出范围", Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
+        var error = new TextBlock
+        {
+            Text = "输入值无效或超出范围", Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8),
+            Foreground = (System.Windows.Media.Brush)FindResource("ErrorText"),
+        };
+        input.TextChanged += (_, _) => error.Visibility = Visibility.Collapsed;
         content.Children.Add(error);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = "取消", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
-        var ok = new Button { Content = "确定", IsDefault = true };
+        var cancel = new Button { Content = "取消", IsCancel = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "确定", IsDefault = true, MinWidth = 80, Style = (Style)FindResource("AccentButton") };
         double result = 0;
         ok.Click += (_, _) =>
         {
@@ -355,7 +360,7 @@ public partial class MainWindow
         content.Children.Add(buttons);
         dialog.Content = content;
         dialog.Loaded += (_, _) => { input.Focus(); input.SelectAll(); };
-        if (dialog.ShowDialog() == true) { apply(result); _preferences.Save(); }
+        if (dialog.ShowDialog() == true) { apply(result); _ = SaveInBackgroundAsync(); }
     }
 
     private void ShowMediaInformation()
@@ -372,7 +377,7 @@ public partial class MainWindow
         {
             Text = string.Join(Environment.NewLine, details.Select(pair => $"{pair.Label}  {pair.Value}")),
             IsReadOnly = true, TextWrapping = TextWrapping.Wrap, Padding = new Thickness(12), MaxHeight = 570,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top,
         };
         panel.Children.Add(text);
         dialog.Content = panel;

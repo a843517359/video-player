@@ -5,14 +5,6 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{StaticResource PageBackground}" Foreground="{StaticResource PrimaryText}"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13">
-  <Window.Resources>
-    <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="{StaticResource PrimaryText}" />
-      <Setter Property="Background" Value="{StaticResource PanelBackground}" />
-      <Setter Property="BorderBrush" Value="{StaticResource BorderColor}" />
-      <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="10,8" />
-    </Style>
-  </Window.Resources>
   <Grid Margin="24,20,24,18">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <StackPanel>
@@ -20,14 +12,23 @@
       <TextBlock Text="语言顺序用于自动选择主字幕，适用于同名外置与内嵌字幕。" Foreground="{StaticResource MutedText}" Margin="0,6,0,16" />
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
-      <StackPanel>
+      <StackPanel Margin="0,0,8,0">
         <TextBlock Text="语言优先级" FontSize="15" FontWeight="SemiBold" />
         <TextBlock Text="越靠上越优先，同语言优先同名外置字幕。已手动选择的影片可在字幕页恢复自动选择。" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,5,0,10" />
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-          <ListBox x:Name="PriorityList" DisplayMemberPath="Name" Height="160" SelectionChanged="PriorityList_SelectionChanged"
-                   Background="{StaticResource PanelBackground}" Foreground="{StaticResource PrimaryText}"
-                   BorderBrush="{StaticResource BorderColor}" Padding="6" AutomationProperties.Name="字幕语言优先级" />
+          <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}"
+                  BorderThickness="1" CornerRadius="8" Padding="6" Height="160">
+            <ListBox x:Name="PriorityList" DisplayMemberPath="Name" SelectionChanged="PriorityList_SelectionChanged"
+                     Background="Transparent" BorderThickness="0" AutomationProperties.Name="字幕语言优先级">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                  <Setter Property="Padding" Value="9,5" />
+                  <Setter Property="Margin" Value="0,0,0,2" />
+                </Style>
+              </ListBox.ItemContainerStyle>
+            </ListBox>
+          </Border>
           <StackPanel Grid.Column="1" Margin="10,0,0,0">
             <Button x:Name="MoveUpButton" Content="上移" Click="MoveUp_Click" Margin="0,0,0,8" MinWidth="64" />
             <Button x:Name="MoveDownButton" Content="下移" Click="MoveDown_Click" Margin="0,0,0,8" />
@@ -43,7 +44,7 @@
         <TextBlock Text="始终查找视频所在文件夹。新增位置也只匹配同名或带语言后缀的字幕，不递归搜索。" TextWrapping="Wrap" Foreground="{StaticResource MutedText}" FontSize="11" Margin="0,5,0,10" />
         <CheckBox x:Name="SearchSubsCheck" Content="同时查找视频旁的 Subs 文件夹" Foreground="{StaticResource PrimaryText}" Margin="0,0,0,10" />
         <TextBlock Text="其他字幕文件夹（每行一个）" Margin="0,0,0,6" />
-        <TextBox x:Name="DirectoryPathsText" AcceptsReturn="True" Height="105" VerticalScrollBarVisibility="Auto"
+        <TextBox x:Name="DirectoryPathsText" AcceptsReturn="True" Height="105" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
                  HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" AutomationProperties.Name="其他字幕文件夹"
                  ToolTip="可填写完整路径，或相对于视频文件夹的位置，例如 Subtitles。" />
         <Button Content="选择文件夹…" Click="AddDirectory_Click" HorizontalAlignment="Left" Margin="0,8,0,6" />

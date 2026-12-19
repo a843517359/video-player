@@ -9,6 +9,7 @@
     <Style x:Key="Metric" TargetType="TextBlock">
       <Setter Property="FontSize" Value="18" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
       <Setter Property="Margin" Value="0,4,0,0" />
     </Style>
     <Style x:Key="Caption" TargetType="TextBlock">
@@ -25,7 +26,11 @@
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="14,14,14,18">
       <DockPanel Margin="5,2,5,10">
-        <TextBlock DockPanel.Dock="Right" Text="每秒刷新" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Path Data="M1,7 H5 L8,1 L12,13 L15,7 H20" Stroke="{StaticResource Accent}" StrokeLineJoin="Round"
+                StrokeThickness="1.5" VerticalAlignment="Center" Margin="0,0,7,0" />
+          <TextBlock Text="每秒刷新" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+        </StackPanel>
         <TextBlock Text="播放性能" FontSize="20" FontWeight="SemiBold" />
       </DockPanel>
       <Border Style="{StaticResource Cell}" Background="{StaticResource AccentTint}">

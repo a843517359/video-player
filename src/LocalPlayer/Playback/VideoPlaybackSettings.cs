@@ -6,20 +6,46 @@ public sealed record VideoPlaybackSettings
 {
     public string DecoderMode { get; init; } = "auto";
     public string QualityPreset { get; init; } = "balanced";
+    public string EnhancementMode { get; init; } = "off";
 
     public VideoPlaybackSettings Normalize()
     {
         var decoder = DecoderMode?.Trim().ToLowerInvariant();
         var quality = QualityPreset?.Trim().ToLowerInvariant();
+        var enhancement = EnhancementMode?.Trim().ToLowerInvariant();
         return this with
         {
             DecoderMode = decoder is "auto" or "d3d11va" or "d3d11va-copy" or "no" ? decoder : "auto",
-            QualityPreset = quality is "light" or "balanced" or "quality" ? quality : "balanced"
+            QualityPreset = quality is "light" or "balanced" or "quality" ? quality : "balanced",
+            EnhancementMode = enhancement is "sharpen" or "amd" ? enhancement : "off"
         };
     }
 }
 
 public sealed record VideoPlaybackOption(string Id, string Name, string Description);
+
+// mpv's hwdec-codecs list is an eligibility rule, not a list of GPU capabilities.
+// A listed codec can still fall back for other reasons, e.g. an unsupported profile.
+internal sealed class HardwareCodecList(string? codecs)
+{
+    private readonly HashSet<string> _allowed = (codecs ?? "")
+        .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    public string? UnsupportedCodec(string requested, string? actual, string? format)
+    {
+        if (requested == "no" || actual != "no" || _allowed.Count == 0 || _allowed.Contains("all"))
+            return null;
+        var codec = format?.Trim().ToLowerInvariant();
+        if (codec is null or "" or "unknown" or "unavailable" or "none" or "no" || _allowed.Contains(codec))
+            return null;
+        return codec switch
+        {
+            "rv10" or "rv20" or "rv30" or "rv40" => $"RealVideo ({codec.ToUpperInvariant()})",
+            _ => codec.ToUpperInvariant()
+        };
+    }
+}
 
 public static class VideoPlaybackOptions
 {
@@ -36,6 +62,13 @@ public static class VideoPlaybackOptions
         new VideoPlaybackOption("light", "轻量", "使用快速缩放，关闭去色带，优先降低 GPU 负载。"),
         new VideoPlaybackOption("balanced", "均衡（推荐）", "兼顾缩放清晰度和播放性能。"),
         new VideoPlaybackOption("quality", "高画质", "更精细的缩放和适度去色带会增加 GPU 负载，细节可能略柔和。")
+    });
+
+    public static IReadOnlyList<VideoPlaybackOption> EnhancementModes { get; } = Array.AsReadOnly(new[]
+    {
+        new VideoPlaybackOption("off", "关闭（默认）", "仅使用当前画质预设。"),
+        new VideoPlaybackOption("sharpen", "轻度锐化（GPU）", "增强 SDR 画面轮廓和纹理，显卡负载较低。"),
+        new VideoPlaybackOption("amd", "AMD VideoSR 1.1", "实验性超分，放大时增强细节，显卡负载较高。")
     });
 
     // Explicit GPU renderer options, supported by the bundled mpv 0.41 build.

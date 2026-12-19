@@ -166,7 +166,10 @@ public partial class SubtitleStyleWindow : Window
         BackgroundPicker.IsEnabled = BackgroundCheck.IsChecked == true;
         bool valid = TryHexColor(TextColorInput.Text, out _);
         ColorError.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
-        TextColorInput.BorderBrush = valid ? (Brush)FindResource("BorderColor") : new SolidColorBrush(Color.FromRgb(0xA6, 0x2B, 0x3B));
+        if (valid)
+            TextColorInput.ClearValue(BorderBrushProperty);
+        else
+            TextColorInput.BorderBrush = ColorError.Foreground;
         SaveButton.IsEnabled = valid;
     }
 

@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -33,7 +32,7 @@ internal static partial class Program
         var player = (MpvPlayer)Field(window, "_player")!;
         var preferences = ((PreferencesStore)Field(window, "_preferences")!).Value;
         preferences.SecondarySubtitleStyle = new SubtitleStyleSettings { VerticalPosition = 8, FontSize = 62, TextColor = "#00FF00" };
-        PlayerSnapshot? Snapshot() => Field(window, "_snapshot") as PlayerSnapshot;
+        PlayerSnapshot? Snapshot() => window.Playback.Snapshot;
         string? Read(string key) { lock (Field(player, "_gate")!) return (string?)Invoke(player, "ReadString", key); }
         string Label(string field) => ((TextBlock)Element(window, field)).Text;
         bool HasGreenText(string path)
@@ -58,7 +57,24 @@ internal static partial class Program
             PumpUntil(() => Snapshot() is { Position: > 1.4, Speed: 2 } s && s.SubtitleTracks.Count == 2, "Playback did not advance.");
             player.SetPause(true);
             PumpUntil(() => Snapshot()?.IsPaused == true, "Could not pause.");
-            var id = Snapshot()!.SubtitleTracks.First(track => track.ExternalPath == second).Id;
+            var before = Snapshot()!;
+            var id = before.SubtitleTracks.First(track => track.ExternalPath == second).Id;
+            // No dispatcher pump between actions. Deliver an already queued
+            // old snapshot afterwards, just as the playback loop can do.
+            Invoke(window, "SelectPrimarySubtitle", -1L);
+            ((ComboBox)Element(window, "SecondarySubtitlePicker")).SelectedValue = id;
+            Invoke(window, "UpdateSnapshot", before);
+            True(Snapshot() is { SelectedSubtitleId: < 0 } pair && pair.SelectedSecondarySubtitleId == id &&
+                Read("sid") == "no" && Read("secondary-sid") == id.ToString(),
+                "Consecutive selections or a queued snapshot rolled back a track.");
+            True(preferences.Bookmarks[video].SubtitlesOff && preferences.Bookmarks[video].SecondarySubtitlePath == second,
+                "Rapid selection diverged from the saved pair.");
+            Invoke(window, "SelectSecondSubtitle", -1L);
+            Invoke(window, "CyclePrimarySubtitles");
+            Invoke(window, "CyclePrimarySubtitles");
+            True(Snapshot()?.SelectedSubtitleId == before.SubtitleTracks[1].Id && Read("sid") == before.SubtitleTracks[1].Id.ToString(),
+                "Two subtitle shortcuts selected the same track twice.");
+            Invoke(window, "SelectPrimarySubtitle", before.SelectedSubtitleId);
             ((ComboBox)Element(window, "SecondarySubtitlePicker")).SelectedValue = id;
             PumpUntil(() => Snapshot()?.SelectedSecondarySubtitleId == id && Read("secondary-sub-text") == "SECONDARY",
                 "The secondary picker did not select the English track.");
@@ -73,8 +89,10 @@ internal static partial class Program
             True(Element(window, "CopySecondaryPathButton").IsEnabled, "Cannot copy the second subtitle's path.");
             Invoke(window, "Rescan_Click", window, new RoutedEventArgs());
             PumpUntil(() => Label("StatusText").Contains("扫描完成"), "An unchanged rescan never completed.");
+            var previous = Snapshot()!.Session;
             Invoke(window, "PlayFile", video, false, false);
-            PumpUntil(() => Snapshot() is { SelectedSubtitleId: < 0, SelectedSecondarySubtitleId: > 0 }, "The saved pair was not restored.");
+            PumpUntil(() => Snapshot() is { SelectedSubtitleId: < 0, SelectedSecondarySubtitleId: > 0 } saved &&
+                saved.Session != previous, "The saved pair was not restored.");
             True(Read("sub-delay")?.StartsWith("-0.2", StringComparison.Ordinal) == true &&
                 Read("secondary-sub-delay")?.StartsWith("0.1", StringComparison.Ordinal) == true, "Primary and secondary delays were not restored.");
             Invoke(window, "SelectPrimarySubtitle", Snapshot()!.SelectedSecondarySubtitleId);
@@ -88,7 +106,22 @@ internal static partial class Program
             Invoke(window, "RestoreAutoSubtitles_Click", window, new RoutedEventArgs());
             PumpUntil(() => Label("StatusText").Contains("扫描完成"), "Restoring automatic selection did not finish.");
             True(preferences.Bookmarks[video].SubtitlePath is null && !preferences.Bookmarks[video].SubtitlesOff, "Manual override was not cleared.");
+
+            player.SetPause(true);
+            PumpUntil(() => Snapshot()?.IsPaused == true, "Cannot pause before testing manual drops.");
+            var manual = Path.Combine(folder, "user-selected.srt");
+            File.WriteAllText(manual, "1\n00:00:00,000 --> 00:00:09,500\nORIGINAL\n");
+            Invoke(window, "HandleFileDrop", (object)new[] { manual });
+            PumpUntil(() => Read("sub-text") == "ORIGINAL", "The first subtitle drop failed.");
+            File.WriteAllText(manual, "1\n00:00:00,000 --> 00:00:09,500\nEDITED AGAIN\n");
+            Invoke(window, "HandleFileDrop", (object)new[] { manual });
+            PumpUntil(() => Read("sub-text") == "EDITED AGAIN", "Re-dropping an edited subtitle left old text on screen.");
+            True(Snapshot()!.SubtitleTracks.Count(t => t.ExternalPath == manual) == 1, "The same subtitle was added twice.");
+            previous = Snapshot()!.Session;
+            Invoke(window, "PlayFile", video, false, false);
+            PumpUntil(() => Snapshot() is { } restored && restored.Session != previous && Read("sub-text") == "EDITED AGAIN",
+                "A manually chosen subtitle was not restored on reopening.");
         }
-        finally { Invoke(window, "Window_Closing", window, new CancelEventArgs()); }
+        finally { ShutdownWindow(window); }
     }
 }

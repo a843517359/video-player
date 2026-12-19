@@ -49,11 +49,11 @@ public partial class MainWindow
                     {
                         if (!ReferenceEquals(pending, _queueAvailability)) return;
                         _queueAvailability = null;
-                        if (!_closing && StatusText.Text.EndsWith("正在后台检查文件", StringComparison.Ordinal))
+                        if (!_closing && StatusText.Text.Contains("正在后台检查文件", StringComparison.Ordinal))
                         {
                             int offline = _queue.Count(item => !item.IsAvailable);
-                            StatusText.Text = offline == 0 ? $"队列已就绪 · {_queue.Count} 个视频"
-                                : $"队列检查完成 · {offline} 条暂不可用，记录已保留";
+                            ShowQueueStatus(offline == 0 ? $"队列已就绪 · {_queue.Count} 个视频"
+                                : $"队列检查完成 · {offline} 条暂不可用，记录已保留");
                         }
                     });
                 }
@@ -86,6 +86,7 @@ public partial class MainWindow
 
     private async Task NavigateQueueAsync(int direction, bool automatic)
     {
+        if (!automatic) _mediaOpen.CancelPending();
         CancelQueueNavigation();
         using var pending = new CancellationTokenSource();
         _navigation = pending;
@@ -122,7 +123,8 @@ public partial class MainWindow
                     return;
                 }
                 var path = paths[target.Index];
-                PlayFile(path, resume: !automatic || order != PlaybackOrder.RepeatOne);
+                _queue[target.Index].UpdateAvailability(true);
+                PlayAvailableFile(path, resume: !automatic || order != PlaybackOrder.RepeatOne);
                 if (!_opening || !SamePath(_currentPath, path)) return;
                 if (order == PlaybackOrder.Shuffle) _pendingQueueTarget = target;
                 if (result.Skipped > 0) ShowOsd($"已跳过 {result.Skipped} 个暂不可用的视频");

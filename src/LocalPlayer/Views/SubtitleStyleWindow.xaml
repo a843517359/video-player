@@ -7,13 +7,6 @@
         Background="{StaticResource PageBackground}" Foreground="{StaticResource PrimaryText}"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13">
   <Window.Resources>
-    <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="{StaticResource PrimaryText}" />
-      <Setter Property="Background" Value="{StaticResource PanelBackground}" />
-      <Setter Property="BorderBrush" Value="{StaticResource BorderColor}" />
-      <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="10,7" />
-      <Setter Property="MinHeight" Value="36" /><Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
     <DataTemplate x:Key="ColorOption">
       <StackPanel Orientation="Horizontal">
         <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Brush}"
@@ -34,10 +27,12 @@
       </CheckBox>
     </StackPanel>
 
-    <Border Grid.Row="1" Height="164" Margin="0,18,0,18" CornerRadius="10" ClipToBounds="True">
+    <Border Grid.Row="1" Height="164" Margin="0,18,0,18" CornerRadius="10" ClipToBounds="True"
+            BorderBrush="{StaticResource BorderColor}" BorderThickness="1">
       <Border.Background>
         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-          <GradientStop Color="#121A2A" Offset="0" /><GradientStop Color="#263B56" Offset="1" />
+          <GradientStop Color="{Binding Color, Source={StaticResource VideoBackground}}" Offset="0" />
+          <GradientStop Color="{Binding Color, Source={StaticResource AccentTint}}" Offset="1" />
         </LinearGradientBrush>
       </Border.Background>
       <Grid Margin="16,12,16,12">
@@ -52,7 +47,7 @@
     </Border>
 
     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
-      <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="10" Padding="18">
+      <Border Background="{StaticResource PanelBackground}" BorderBrush="{StaticResource BorderColor}" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,8,0">
         <StackPanel>
           <TextBlock Text="字体与文字" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,14" />
           <Grid Margin="0,0,0,16">
@@ -67,7 +62,7 @@
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <TextBlock Text="字号" Foreground="{StaticResource MutedText}" />
-            <TextBlock x:Name="FontSizeValue" Grid.Column="1" FontWeight="SemiBold" />
+            <TextBlock x:Name="FontSizeValue" Grid.Column="1" Foreground="{StaticResource Accent}" FontWeight="SemiBold" />
           </Grid>
           <Slider x:Name="FontSizeSlider" Minimum="8" Maximum="144" TickFrequency="1" IsSnapToTickEnabled="True"
                   IsMoveToPointEnabled="True" Margin="0,6,0,0" ValueChanged="StyleSlider_Changed" AutomationProperties.Name="字幕字号" />
@@ -78,11 +73,12 @@
             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="30" /><ColumnDefinition /></Grid.ColumnDefinitions>
             <ComboBox x:Name="TextColorPicker" ItemTemplate="{StaticResource ColorOption}" SelectionChanged="TextColorPreset_Changed" AutomationProperties.Name="字幕文字颜色预设" />
             <TextBlock Grid.Column="1" Text="或" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource SubtleText}" FontSize="11" />
-            <TextBox x:Name="TextColorInput" Grid.Column="2" MaxLength="9" FontFamily="Consolas" TextChanged="TextColorInput_Changed"
+            <TextBox x:Name="TextColorInput" Grid.Column="2" MaxLength="9" MinHeight="36" VerticalContentAlignment="Center"
+                     FontFamily="Consolas" TextChanged="TextColorInput_Changed"
                      LostFocus="TextColorInput_LostFocus" ToolTip="输入 #RRGGBB 或 #AARRGGBB，例如 #FFFFFF" AutomationProperties.Name="自定义字幕文字颜色 HEX" />
           </Grid>
-          <TextBlock x:Name="ColorError" Text="请输入有效的 HEX 颜色，例如 #FFFFFF 或 #FFFFD36B。" Foreground="#A62B3B"
-                     FontSize="11" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,6,0,0" />
+          <TextBlock x:Name="ColorError" Text="请输入有效的 HEX 颜色，例如 #FFFFFF 或 #FFFFD36B。" Foreground="{StaticResource ErrorText}"
+                     FontSize="12" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,6,0,0" />
 
           <Border BorderBrush="{StaticResource BorderColor}" BorderThickness="0,1,0,0" Margin="0,19,0,16" />
           <TextBlock x:Name="OutlineHeader" Text="描边与背景" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,14" />
@@ -96,7 +92,7 @@
               <Grid Margin="0,0,0,7">
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <TextBlock Text="描边粗细" Foreground="{StaticResource MutedText}" FontSize="12" />
-                <TextBlock x:Name="OutlineSizeValue" Grid.Column="1" FontSize="12" FontWeight="SemiBold" />
+                <TextBlock x:Name="OutlineSizeValue" Grid.Column="1" Foreground="{StaticResource Accent}" FontSize="12" FontWeight="SemiBold" />
               </Grid>
               <Slider x:Name="OutlineSizeSlider" Minimum="0" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
                       IsMoveToPointEnabled="True" MinHeight="36" ValueChanged="StyleSlider_Changed" AutomationProperties.Name="字幕描边粗细" />
@@ -111,7 +107,7 @@
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <TextBlock Text="垂直位置" FontWeight="SemiBold" FontSize="15" />
-            <TextBlock x:Name="PositionValue" Grid.Column="1" FontWeight="SemiBold" />
+            <TextBlock x:Name="PositionValue" Grid.Column="1" Foreground="{StaticResource Accent}" FontWeight="SemiBold" />
           </Grid>
           <Slider x:Name="PositionSlider" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                   IsMoveToPointEnabled="True" Margin="0,8,0,0" ValueChanged="StyleSlider_Changed" AutomationProperties.Name="字幕垂直位置" />

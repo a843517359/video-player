@@ -40,7 +40,7 @@ public partial class MainWindow
             _rescanRequested = true;
             _subtitleWatcher.Watch(path, selected, immediate: true);
         }
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
     }
 
     private void ShowPlaybackPreferences()
@@ -57,19 +57,19 @@ public partial class MainWindow
         header.Children.Add(resume);
         header.Children.Add(new TextBlock
         {
-            Text = $"快进和快退固定为每次按键 {KeyboardSeekSeconds} 秒。\n点击快捷键输入框后按下新组合键，点击 × 可取消绑定。\nF11、Alt+Enter 和 Esc 用于全屏操作。",
+            Text = $"轻按快进或快退键跳转 {KeyboardSeekSeconds} 秒，长按连续跳转，松开即停。\n点击快捷键输入框后按下新组合键，点击 × 可取消绑定。\nF11、Alt+Enter 和 Esc 用于全屏操作。",
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12)
         });
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
         var footer = new StackPanel();
-        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 4) };
+        var error = new TextBlock { Foreground = (System.Windows.Media.Brush)FindResource("ErrorText"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 4) };
         footer.Children.Add(error);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var reset = new Button { Content = "恢复默认快捷键", Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "取消", IsCancel = true, Margin = new Thickness(0, 0, 8, 0) };
-        var save = new Button { Content = "保存", IsDefault = true };
+        var save = new Button { Content = "保存", IsDefault = true, Style = (Style)FindResource("AccentButton") };
         buttons.Children.Add(reset);
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
@@ -149,6 +149,6 @@ public partial class MainWindow
             return;
         }
         preferences.ResumePlayback = resume.IsChecked == true;
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
     }
 }

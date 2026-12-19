@@ -50,13 +50,15 @@ public partial class MainWindow
         WindowOptions.Maximized = WindowOptions.Compact ? _maximizedBeforeCompact : WindowState == WindowState.Maximized;
     }
 
+    private void SidebarToggle_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
+
     private void ToggleSidebar()
     {
         if (_fullscreen) SetFullscreen(false);
         if (WindowOptions.Compact) ToggleCompactMode();
         WindowOptions.SidebarHidden = !WindowOptions.SidebarHidden;
         ApplyWindowedLayout();
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
     }
 
     private void ToggleCompactMode()
@@ -88,7 +90,7 @@ public partial class MainWindow
         }
         WindowOptions.Compact = compact;
         ApplyWindowedLayout();
-        _preferences.Save();
+        _ = SaveInBackgroundAsync();
     }
 
     private void ApplyWindowedLayout()
@@ -96,16 +98,19 @@ public partial class MainWindow
         if (_fullscreen) return;
         var compact = WindowOptions.Compact;
         var showSidebar = !compact && !WindowOptions.SidebarHidden;
-        Header.Visibility = Footer.Visibility = VideoHeading.Visibility = ActiveSubtitleBar.Visibility =
+        Header.Visibility = Footer.Visibility = ActiveSubtitleBar.Visibility =
             compact ? Visibility.Collapsed : Visibility.Visible;
+        VideoHeading.Visibility = compact || _currentPath is null ? Visibility.Collapsed : Visibility.Visible;
         Sidebar.Visibility = showSidebar ? Visibility.Visible : Visibility.Collapsed;
+        SidebarToggleText.Text = showSidebar ? "隐藏侧栏" : "显示侧栏";
+        SidebarToggleButton.ToolTip = showSidebar ? "隐藏字幕和播放队列，扩大视频区域" : "显示字幕和播放队列";
         SidebarColumn.Width = new GridLength(showSidebar ? 330 : 0);
         PlaybackPane.Margin = showSidebar ? new Thickness(0, 0, 18, 0) : new Thickness(0);
         ContentBody.Margin = compact ? new Thickness(0) : new Thickness(24, 0, 24, 0);
         RootLayout.RowDefinitions[0].Height = new GridLength(compact ? 0 : 76);
         RootLayout.RowDefinitions[2].Height = new GridLength(compact ? 80 : 120);
         RootLayout.RowDefinitions[3].Height = new GridLength(compact ? 0 : 34);
-        PlaybackPane.RowDefinitions[0].Height = new GridLength(compact ? 0 : 48);
+        PlaybackPane.RowDefinitions[0].Height = GridLength.Auto;
         PlaybackControls.Margin = compact ? new Thickness(8, 4, 8, 0) : new Thickness(24, 15, 24, 0);
         UpdateCompactControls(compact);
         ApplyTransportLayout(compact);

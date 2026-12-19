@@ -20,7 +20,7 @@ internal static partial class Program
         });
         var (window, _) = NewWindow();
         var player = (MpvPlayer)Field(window, "_player")!;
-        PlayerSnapshot? State() => Field(window, "_snapshot") as PlayerSnapshot;
+        PlayerSnapshot? State() => window.Playback.Snapshot;
         void WaitFor(int index) => PumpUntil(() => State()?.Session?.Path == paths[index] && State()?.Duration > 0,
             $"Playback did not reach episode {index + 1}.");
         int Step(int direction)
@@ -50,6 +50,6 @@ internal static partial class Program
             Equal(second, Step(-1), "Shuffle back went to the physical neighbor.");
             Equal(third, Step(1), "Shuffle forward did not retrace history.");
         }
-        finally { Invoke(window, "Window_Closing", window, new CancelEventArgs()); }
+        finally { ShutdownWindow(window); }
     });
 }

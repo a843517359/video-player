@@ -76,10 +76,12 @@ public sealed class PreferencesStore
     public PlayerPreferences Value { get; private set; } = new();
     public string DataDirectory { get; }
 
+    internal static string ResolveDataDirectory() => Path.GetFullPath(Environment.GetEnvironmentVariable("LOCALPLAYER_DATA_DIR")
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalPlayer"));
+
     public PreferencesStore()
     {
-        DataDirectory = Path.GetFullPath(Environment.GetEnvironmentVariable("LOCALPLAYER_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalPlayer"));
+        DataDirectory = ResolveDataDirectory();
         _path = Path.Combine(DataDirectory, "preferences.json");
         _mutexName = "Local\\LocalPlayer.Preferences." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(_path.ToUpperInvariant())));
         try

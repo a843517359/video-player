@@ -23,8 +23,25 @@ internal static partial class Program
         output = Path.Combine(RepositoryRoot(), "artifacts", "fullscreen-tests");
         Directory.CreateDirectory(output);
         Environment.SetEnvironmentVariable("LOCALPLAYER_DATA_DIR", Path.Combine(output, "state"));
+        if (args.Contains("--single-instance"))
+        {
+            Run("External launches restore and reuse the first player window", VerifySingleInstance);
+            return Checks.All(check => check.Passed) ? 0 : 1;
+        }
         App app = new();
         app.InitializeComponent();
+        if (args is ["--drop-source", var hwnd, var host, .. var paths])
+            return RunDropSource(nint.Parse(hwnd), nint.Parse(host), paths);
+        if (args.Contains("--video-drop"))
+        {
+            Run("Windows file drops on a playing video and its black bars replace playback once", VerifyVideoDrop);
+            return Checks.All(check => check.Passed) ? 0 : 1;
+        }
+        if (args is ["--realvideo", var fixture])
+        {
+            Run("RealVideo fallback explains the codec in the settings dialog and badge", () => VerifyCodecWarning(fixture));
+            return Checks.All(check => check.Passed) ? 0 : 1;
+        }
         if (args.Contains("--drawer"))
         {
             Run("Modeless queue docks to the right and dispatches selection without disabling the owner", VerifyDrawer);
@@ -32,9 +49,12 @@ internal static partial class Program
         }
         if (args.Contains("--window-playback"))
         {
-            Run("Visible OSD, fixed 3-second key actions and repeat suppression on a paused video", VerifyTransportPlayback);
+            Run("Seek taps, drags and volume changes reach a paused player before the next layout", VerifySliderPlayback);
+            Run("Native video with subtitles ends at the fullscreen dock and recovers all pixels on hide", VerifyDockPlayback);
+            Run("Volume keys and OSD, 3-second key taps and continuous two-way seeking on hold", VerifyTransportPlayback);
             Run("Next, previous, natural EOF and shuffle navigate past offline rows", VerifyQueuePlayback);
             Run("MainWindow selects a ready sidecar while another is locked and preserves playback on a missing next file", VerifyWindowPlayback);
+            Run("A second launch replaces playback, saves progress and switches the folder queue and subtitles", VerifyLaunchReplacement);
             Run("Opening cue at 2x, independent secondary styling and delays, restoration, rescanning and fallback", VerifySubtitlePlayback);
             return Checks.All(check => check.Passed) ? 0 : 1;
         }
@@ -55,6 +75,16 @@ internal static partial class Program
             var (window, _) = NewWindow();
             AssertNoNativeSurface(window);
         });
+        Run("Main window loads the embedded multi-size player icon", () =>
+        {
+            var (window, _) = NewWindow();
+            var decoder = (window.Icon as BitmapFrame)?.Decoder as IconBitmapDecoder
+                ?? throw new InvalidOperationException("Missing embedded ICO on the main window.");
+            var sizes = decoder.Frames.Where(frame => frame.PixelWidth == frame.PixelHeight)
+                .Select(frame => frame.PixelWidth).ToHashSet();
+            foreach (int size in new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 })
+                True(sizes.Contains(size), $"Missing {size}px player icon.");
+        });
         Run("Idle fullscreen fills a 1920x1080 viewport with no player chrome", () =>
         {
             var (window, root) = NewWindow();
@@ -67,7 +97,7 @@ internal static partial class Program
             Render(root, 1920, 1080, "fullscreen-idle.png");
             AssertNoNativeSurface(window);
         });
-        Run("Showing transient controls overlays the same full-size video surface", () =>
+        Run("Showing the dock reserves only its height and hiding it restores the full video", () =>
         {
             var (window, root) = NewWindow();
             Apply(window, true);
@@ -76,21 +106,21 @@ internal static partial class Program
             Rect before = Bounds(Element(window, "VideoSurface"), root);
             Invoke(window, "SetFullscreenControlsVisible", true);
             Layout(root, 1920, 1080);
-            AssertFullscreenGeometry(window, root, 1920, 1080);
-            Equal(before, Bounds(Element(window, "VideoSurface"), root), "Controls must not resize the video.");
-            AssertPopupRemainsClosed(window);
+            AssertFullscreenGeometry(window, root, 1920, 1080, dockVisible: true);
+            Render(root, 1920, 1080, "fullscreen-docked.png");
             Invoke(window, "SetFullscreenControlsVisible", false);
             Layout(root, 1920, 1080);
-            Equal(before, Bounds(Element(window, "VideoSurface"), root), "Hiding controls must not resize the video.");
+            AssertFullscreenGeometry(window, root, 1920, 1080);
+            Equal(before, Bounds(Element(window, "VideoSurface"), root), "Hiding controls left unused video space.");
         });
-        Run("Repeated enter layout is idempotent and moves overlay children only once", () =>
+        Run("Repeated enter layout is idempotent and moves dock children only once", () =>
         {
             var (window, root) = NewWindow();
             Apply(window, true);
             Invoke(window, "SetFullscreenControlsVisible", false);
             Layout(root, 1920, 1080);
             string first = CaptureLayout(window);
-            object overlay = Field(window, "_fullscreenOverlayPanel")!;
+            var panel = Element(window, "FullscreenDockPanel");
             foreach (int _ in Enumerable.Range(0, 3))
             {
                 Invoke(window, "ApplyFullscreenLayout", true);
@@ -98,8 +128,8 @@ internal static partial class Program
                 Layout(root, 1920, 1080);
                 Equal(first, CaptureLayout(window), "Repeated enter changed the fullscreen layout.");
                 True((bool)Field(window, "_fullscreen")!, "Pure layout must preserve the active fullscreen flag.");
-                True(ReferenceEquals(Element(window, "PlaybackControls").Parent, overlay), "Playback controls must have one overlay parent.");
-                True(ReferenceEquals(Element(window, "ActiveSubtitleBar").Parent, overlay), "Subtitle bar must have one overlay parent.");
+                True(ReferenceEquals(Element(window, "PlaybackControls").Parent, panel), "Playback controls must have one dock parent.");
+                True(ReferenceEquals(Element(window, "ActiveSubtitleBar").Parent, panel), "Subtitle bar must have one dock parent.");
             }
         });
         Run("Two fullscreen cycles restore every original layout value and parent", () =>
@@ -114,14 +144,14 @@ internal static partial class Program
                 Apply(window, true);
                 Invoke(window, "SetFullscreenControlsVisible", true);
                 Layout(root, 1920, 1080);
-                AssertFullscreenGeometry(window, root, 1920, 1080);
+                AssertFullscreenGeometry(window, root, 1920, 1080, dockVisible: true);
                 Apply(window, false);
                 Layout(root, 1280, 820);
                 Equal(original, CaptureLayout(window), $"Cycle {cycle + 1} did not restore windowed layout.");
                 True(ReferenceEquals(playbackParent, Element(window, "PlaybackControls").Parent), "Playback controls did not return to their original grid.");
                 True(ReferenceEquals(subtitleParent, Element(window, "ActiveSubtitleBar").Parent), "Subtitle bar did not return to its original grid.");
                 True(!(bool)Field(window, "_fullscreen")!, "Fullscreen flag must remain false after layout restoration.");
-                AssertPopupRemainsClosed(window);
+                AssertNoNativeSurface(window);
             }
             Render(root, 1280, 820, "windowed-restored.png");
         });
@@ -162,7 +192,11 @@ internal static partial class Program
         });
         Run("F text-entry guard classifies controls and visual descendants without keyboard input", VerifyFocusClassification);
         Run("Playback shortcut guard preserves interactive controls and their child elements", VerifyInputControlClassification);
+        RunControllerChecks();
         RunQueueResumeWindowChecks();
+        RunSidebarChecks();
+        RunSliderChecks();
+        RunThemeChecks();
         foreach (var check in OverlayPolicyChecks.Cases)
             Run(check.Name, check.Test);
         RunOverlayIntegrationChecks();
@@ -198,25 +232,47 @@ internal static partial class Program
         Invoke(window, "ApplyFullscreenLayout", enabled);
     }
 
-    private static void AssertFullscreenGeometry(MainWindow window, Grid root, double width, double height)
+    private static void AssertFullscreenGeometry(MainWindow window, Grid root, double width, double height, bool dockVisible = false)
     {
+        var dock = Element(window, "FullscreenDock");
+        Equal(dockVisible ? Visibility.Visible : Visibility.Collapsed, dock.Visibility, "Unexpected dock visibility.");
+        True(ReferenceEquals(root, dock.Parent) && Grid.GetRow(dock) == 2 && root.RowDefinitions[2].Height.IsAuto,
+            "The dock must occupy its own auto-sized row.");
+        var dockHeight = dockVisible ? dock.ActualHeight : 0;
+        Near(dockHeight, root.RowDefinitions[2].ActualHeight, "The dock row left a gap or clipped its contents.");
+        var video = new Rect(0, 0, width, height - dockHeight);
+        if (dockVisible)
+        {
+            True(dockHeight > 0 && video.Height > 0, "The video and dock must both have positive heights.");
+            NearRect(new Rect(0, video.Bottom, width, dockHeight), Bounds(dock, root),
+                "The full-width dock must sit flush against the bottom of the screen.");
+            foreach (var name in new[] { "FullscreenDockPanel", "PlaybackControls", "ActiveSubtitleBar" })
+            {
+                var child = Element(window, name);
+                if (child.Visibility == Visibility.Collapsed && name == "ActiveSubtitleBar") continue;
+                var bounds = Bounds(child, root);
+                True(child.Visibility == Visibility.Visible && bounds.Height > 0 && bounds.Width > 0 &&
+                    bounds.Left >= -.5 && bounds.Right <= width + .5 && bounds.Top >= video.Bottom - .5 && bounds.Bottom <= height + .5,
+                    $"{name} escaped the bottom dock at {width}×{height}.");
+            }
+        }
         foreach (string name in new[] { "VideoSurface", "VideoContainer" })
-            NearRect(new Rect(0, 0, width, height), Bounds(Element(window, name), root), name + " must fill the entire viewport.");
+            NearRect(video, Bounds(Element(window, name), root), name + " must fill the area above the dock.");
         HwndHost native = (HwndHost)Field(window, "_videoHost")!;
-        NearRect(new Rect(0, 0, width, height), Bounds(native, root), "The native host layout must fill the entire viewport.");
+        NearRect(video, Bounds(native, root), "The native video host must stop at the dock boundary.");
         Border surface = (Border)Element(window, "VideoSurface");
         Equal(new Thickness(0), surface.BorderThickness, "Fullscreen surface must have no border.");
         Equal(new CornerRadius(0), surface.CornerRadius, "Fullscreen surface must have no rounded corners.");
         Equal(new Thickness(0), Element(window, "ContentBody").Margin, "Fullscreen body must have no page margin.");
         Equal(new Thickness(0), Element(window, "PlaybackPane").Margin, "Fullscreen pane must have no sidebar margin.");
-        foreach (int index in new[] { 0, 2, 3 })
+        foreach (int index in new[] { 0, 3 })
             Near(0, root.RowDefinitions[index].ActualHeight, "Fullscreen chrome rows must take no space.");
     }
 
     private static string CaptureLayout(MainWindow window)
     {
         Dictionary<string, object?> values = [];
-        foreach (string name in new[] { "Header", "Sidebar", "ContentBody", "PlaybackPane", "VideoHeading", "VideoSurface", "ActiveSubtitleBar", "PlaybackControls", "Footer" })
+        foreach (string name in new[] { "Header", "Sidebar", "ContentBody", "PlaybackPane", "VideoHeading", "VideoSurface", "ActiveSubtitleBar", "PlaybackControls", "FullscreenDock", "Footer" })
         {
             FrameworkElement element = Element(window, name);
             values[name] = new
@@ -304,13 +360,6 @@ internal static partial class Program
         }
     }
 
-    private static void AssertPopupRemainsClosed(MainWindow window)
-    {
-        foreach (FieldInfo field in typeof(MainWindow).GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
-            if (field.GetValue(window) is Popup popup)
-                True(!popup.IsOpen, "An unshown test window must not open a popup HWND.");
-    }
-
     private static FrameworkElement Element(MainWindow window, string name) => window.FindName(name) as FrameworkElement
         ?? throw new InvalidOperationException($"Named layout element {name} is missing.");
     private static Rect Bounds(FrameworkElement element, Visual ancestor) => element.TransformToAncestor(ancestor).TransformBounds(new Rect(element.RenderSize));
@@ -327,12 +376,12 @@ internal static partial class Program
         root.UpdateLayout();
     }
 
-    private static void Render(FrameworkElement root, int width, int height, string filename)
+    private static void Render(FrameworkElement root, int width, int height, string filename, Int32Rect? crop = null)
     {
         RenderTargetBitmap bitmap = new(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(root);
         PngBitmapEncoder encoder = new();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Frames.Add(BitmapFrame.Create(crop is { } region ? new CroppedBitmap(bitmap, region) : (BitmapSource)bitmap));
         using FileStream stream = File.Create(Path.Combine(output, filename));
         encoder.Save(stream);
     }
@@ -371,7 +420,7 @@ internal static partial class Program
             Label("全屏布局 · 1920 × 1080", new Point(992, 24));
             drawing.DrawImage(Load(normalPath), new Rect(32, 76, 896, 574));
             drawing.DrawImage(Load(fullscreenPath), new Rect(992, 111, 896, 504));
-            Label("离屏布局验收：全屏画面填满视口；未显示窗口或发送桌面输入。", new Point(32, 670));
+            Label("全屏控制条隐藏后，视频恢复占满整个视口。此图使用离屏布局渲染。", new Point(32, 670));
         }
         RenderTargetBitmap image = new(1920, 720, 96, 96, PixelFormats.Pbgra32);
         image.Render(comparison);

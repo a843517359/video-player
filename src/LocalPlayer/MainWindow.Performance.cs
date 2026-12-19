@@ -59,7 +59,7 @@ public partial class MainWindow
         panel.SmartHints.Click += (_, _) =>
         {
             _preferences.Value.SmartQualityHints = panel.SmartHints.IsChecked == true;
-            _preferences.Save();
+            _ = SaveInBackgroundAsync();
             _advisor.Reset();
             panel.SetSuggestion(null);
         };
@@ -116,7 +116,7 @@ public partial class MainWindow
             // Optional diagnostics must never interrupt playback.
             if (!_closing && panel is not null && panel == _performanceWindow)
                 panel.Notice.Text = "本次采样不可用，将在下次刷新时重试。";
-            System.Diagnostics.Debug.WriteLine(ex);
+            Log(ex.ToString(), Infrastructure.LogLevel.Warning);
         }
         finally
         {
@@ -135,7 +135,8 @@ public partial class MainWindow
         _performanceWindow?.SetSuggestion(null);
         UpdateVideoSettingsDisplay();
         var text = $"已切换至{QualityLabel(preset)}画质";
-        StatusText.Text = _preferences.Save() ? text : text + "，暂时未能保存到磁盘";
+        StatusText.Text = text;
+        _ = SaveInBackgroundAsync();
         ShowOsd(text);
     }
 }

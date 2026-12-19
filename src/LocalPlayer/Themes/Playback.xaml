@@ -1,0 +1,88 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- A pair of film frames on the drop surface. All artwork scales in DIPs. -->
+  <DrawingImage x:Key="FilmFrames">
+    <DrawingImage.Drawing>
+      <DrawingGroup>
+        <GeometryDrawing Brush="#12332F">
+          <GeometryDrawing.Geometry>
+            <RectangleGeometry Rect="9,12,93,64" RadiusX="11" RadiusY="11">
+              <RectangleGeometry.Transform><RotateTransform Angle="-12" CenterX="55" CenterY="44" /></RectangleGeometry.Transform>
+            </RectangleGeometry>
+          </GeometryDrawing.Geometry>
+          <GeometryDrawing.Pen><Pen Brush="#2A7567" Thickness="1.6" /></GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing>
+          <GeometryDrawing.Geometry><RectangleGeometry Rect="23,21,93,64" RadiusX="10" RadiusY="10" /></GeometryDrawing.Geometry>
+          <GeometryDrawing.Brush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+              <GradientStop Color="#24534B" Offset="0" />
+              <GradientStop Color="#102829" Offset="1" />
+            </LinearGradientBrush>
+          </GeometryDrawing.Brush>
+          <GeometryDrawing.Pen><Pen Brush="#65E3BF" Thickness="2" /></GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing Geometry="M32,32 V74 M107,32 V74">
+          <GeometryDrawing.Pen>
+            <Pen Brush="#75BFB0" Thickness="4" DashCap="Round">
+              <Pen.DashStyle><DashStyle Dashes="0.4 2.1" /></Pen.DashStyle>
+            </Pen>
+          </GeometryDrawing.Pen>
+        </GeometryDrawing>
+        <GeometryDrawing Brush="#73EBCD" Geometry="M61,40 Q61,36 65,38 L85,50 Q90,53 85,56 L65,68 Q61,70 61,66 Z" />
+      </DrawingGroup>
+    </DrawingImage.Drawing>
+  </DrawingImage>
+
+  <Style x:Key="TransportIcon" TargetType="Button">
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Foreground" Value="{DynamicResource PrimaryText}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="Circle" CornerRadius="24" Background="{TemplateBinding Background}" BorderThickness="1" BorderBrush="Transparent">
+        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" />
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource Accent}" /></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Circle" Property="BorderBrush" Value="{DynamicResource PrimaryText}" /></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Circle" Property="Opacity" Value="0.7" /></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Circle" Property="Opacity" Value="0.5" /></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource HoverBackground}" /></Trigger>
+    </Style.Triggers>
+  </Style>
+
+  <DataTemplate x:Key="PlayGlyph">
+    <Path x:Name="Symbol" Fill="{DynamicResource AccentText}" Margin="3,0,0,0"
+          Data="M0,2 Q0,-1 3,0.5 L16,8 Q19,10 16,12 L3,19.5 Q0,21 0,18 Z" />
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding}" Value="⏸">
+        <Setter TargetName="Symbol" Property="Data" Value="M0,0 H5.5 V18 H0 Z M10,0 H15.5 V18 H10 Z" />
+        <Setter TargetName="Symbol" Property="Margin" Value="0" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+  <DataTemplate x:Key="VolumeGlyph">
+    <Grid Width="21" Height="20">
+      <Path Fill="{DynamicResource PrimaryText}" Data="M0,7 H4 L10,2 V18 L4,13 H0 Z" />
+      <Path x:Name="Wave" Stroke="{DynamicResource PrimaryText}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+            Data="M13,6 Q17,10 13,14 M16,3 Q23,10 16,17" />
+    </Grid>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding}" Value="静音"><Setter TargetName="Wave" Property="Data" Value="M14,7 L20,13 M20,7 L14,13" /></DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+  <DataTemplate x:Key="ScreenGlyph">
+    <Path x:Name="Corners" Stroke="{DynamicResource PrimaryText}" StrokeThickness="1.8" StrokeLineJoin="Round"
+          Data="M1,7 V1 H7 M13,1 H19 V7 M19,13 V19 H13 M7,19 H1 V13" />
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding}" Value="退出全屏">
+        <Setter TargetName="Corners" Property="Data" Value="M1,7 H7 V1 M13,1 V7 H19 M19,13 H13 V19 M7,19 V13 H1" />
+      </DataTrigger>
+    </DataTemplate.Triggers>
+  </DataTemplate>
+</ResourceDictionary>

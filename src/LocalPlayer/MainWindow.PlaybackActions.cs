@@ -4,17 +4,19 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using LocalPlayer.Infrastructure;
+using LocalPlayer.Playback;
 
 namespace LocalPlayer;
 
 public partial class MainWindow
 {
     private const int KeyboardSeekSeconds = 3;
+    private const int VolumeStep = 5;
+    private long _nextSeekRepeatAt;
 
     private readonly DispatcherTimer _videoClickTimer = new();
     private Dictionary<(Key, ModifierKeys), string> _shortcutActions = new();
     private IReadOnlyList<(string Key, string Action)> _nativeShortcuts = [];
-    private bool _stopped;
     private long _lastFullscreenToggle = long.MinValue;
 
     private string CurrentShortcut(string action) => (_preferences.Value.Shortcuts ??= new()).TryGetValue(action, out var custom)
@@ -36,7 +38,7 @@ public partial class MainWindow
         };
         VideoSurface.PreviewMouseWheel += (_, e) =>
         {
-            AdjustVolume(e.Delta > 0 ? 5 : -5);
+            AdjustVolume(e.Delta > 0 ? VolumeStep : -VolumeStep);
             e.Handled = true;
         };
         LoadPlaybackShortcuts();
@@ -71,7 +73,7 @@ public partial class MainWindow
         _nativeShortcuts = bindings;
         PlayButton.ToolTip = ShortcutTip("播放 / 暂停", "toggle-pause");
         MuteButton.ToolTip = ShortcutTip("静音 / 恢复", "toggle-mute");
-        _fullscreenDragHandle.ToolTip = "按住拖动控制条，松开后保存位置";
+        HideFullscreenOverlayButton.ToolTip = ShortcutTip("隐藏控制条，鼠标重新移入屏幕底边可唤出", "toggle-controls");
     }
 
     private string ShortcutTip(string label, string action)
@@ -82,7 +84,7 @@ public partial class MainWindow
 
     private bool RunPlaybackAction(string action, bool repeat = false)
     {
-        if (repeat && action is not ("volume-up" or "volume-down")) return true;
+        if (repeat && !MpvPlayer.IsRepeatableAction(action)) return true;
         switch (action)
         {
             case "open": OpenVideo_Click(this, new()); break;
@@ -94,8 +96,13 @@ public partial class MainWindow
             case "next": MoveInQueue(1); break;
             case "seek-back":
             case "seek-forward":
-                if (_mediaLoaded && !_ended)
+                if (_mediaLoaded && !_ended && !SeekSlider.IsAdjusting)
                 {
+                    // Only throttle auto-repeat. Separate taps must always seek,
+                    // even if they arrive faster than the repeat interval.
+                    var now = Environment.TickCount64;
+                    if (repeat && now < _nextSeekRepeatAt) break;
+                    _nextSeekRepeatAt = now + (repeat ? 1000 / MpvPlayer.KeyboardRepeatRate : MpvPlayer.KeyboardRepeatDelayMs);
                     int step = action == "seek-back" ? -KeyboardSeekSeconds : KeyboardSeekSeconds;
                     if (RunPlayer(() => _player.SeekRelative(step)))
                     {
@@ -106,8 +113,8 @@ public partial class MainWindow
                 }
                 break;
             case "jump": ShowJumpToTime(); break;
-            case "volume-up": AdjustVolume(5); break;
-            case "volume-down": AdjustVolume(-5); break;
+            case "volume-up": AdjustVolume(VolumeStep); break;
+            case "volume-down": AdjustVolume(-VolumeStep); break;
             case "toggle-mute": Mute_Click(this, new()); break;
             case "speed-down": SpeedPicker.SelectedIndex = Math.Max(0, SpeedPicker.SelectedIndex - 1); break;
             case "speed-normal": SpeedPicker.SelectedIndex = 2; break;
@@ -134,7 +141,15 @@ public partial class MainWindow
         return true;
     }
 
-    private void AdjustVolume(double delta) => VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + delta, 0, 100);
+    private void AdjustVolume(double delta)
+    {
+        var value = Math.Clamp(VolumeSlider.Value + delta, VolumeSlider.Minimum, VolumeSlider.Maximum);
+        // At either limit ValueChanged won't fire, but the key still needs feedback.
+        if (value == VolumeSlider.Value) ShowVolumeOsd(value);
+        else VolumeSlider.Value = value;
+    }
+
+    private void ShowVolumeOsd(double value) => ShowOsd(value < 1 ? "已静音" : $"音量  {value:0}%");
 
     private (long Generation, string Text)? _pendingOsd;
 
@@ -191,15 +206,13 @@ public partial class MainWindow
         ResetPlaybackView(closeFile);
     }
 
-    private void ResetPlaybackView(bool closeFile)
+    private void ResetPlaybackView(bool closeFile, bool failed = false)
     {
-        _session = null;
+        Playback.Stop(closeFile, failed);
         _subtitleWatcher.Stop();
         ClearSeekPreview();
         _videoClickTimer.Stop();
-        _opening = _mediaLoaded = _ended = _seeking = false;
-        _stopped = !closeFile;
-        _snapshot = null;
+        ResetSubtitleSession();
         _loopA = _loopB = null;
         _videoHost.Visibility = Visibility.Collapsed;
         EmptyState.Visibility = Visibility.Visible;
@@ -207,14 +220,11 @@ public partial class MainWindow
         SeekSlider.Value = 0;
         PositionText.Text = DurationText.Text = "00:00";
         PlayButton.Content = "▶";
-        SubtitlePicker.ItemsSource = new[] { new SubtitleChoice(-1, "不显示字幕") };
-        SubtitlePicker.SelectedIndex = 0;
         if (closeFile)
         {
-            _currentPath = null;
-            Title = "本地播放器";
-            MediaTitle.Text = "准备好，开始播放";
-            MediaFolder.Text = "本地视频 · 自动匹配同名字幕";
+            Title = App.PlayerTitle;
+            VideoHeading.Visibility = Visibility.Collapsed;
+            MediaTitle.Text = MediaFolder.Text = "";
         }
         StatusText.Text = closeFile ? "已关闭视频" : "已停止 · 点击播放可从头开始";
         SubtitleStatus.Text = "播放后自动扫描字幕";
@@ -222,21 +232,6 @@ public partial class MainWindow
         UpdateActiveSubtitleDisplay();
         UpdateVideoSettingsDisplay();
     }
-
-    private void CyclePrimarySubtitles()
-    {
-        if (!_mediaLoaded || _ended || _snapshot is not { } snapshot) return;
-        var ids = snapshot.SubtitleTracks.Select(track => track.Id).Prepend(-1).ToList();
-        var index = ids.IndexOf(snapshot.SelectedSubtitleId);
-        SelectPrimarySubtitle(ids[(index + 1) % ids.Count]);
-    }
-
-    private void SelectPrimarySubtitle(long id)
-    {
-        if (!_mediaLoaded || _ended) return;
-        SubtitlePicker.SelectedValue = id;
-    }
-
 
     private void UpdateCompactControls(bool compact)
     {

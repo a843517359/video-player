@@ -6,6 +6,7 @@ namespace LocalPlayer.Playback;
 public sealed partial class MpvPlayer
 {
     private bool _waitingForSubtitles;
+    private long _subtitleRevision;
     private ulong _secondaryTextObserver;
     private ulong _overlaySizeObserver;
     private SubtitleStyleSettings? _secondaryStyle;
@@ -30,11 +31,43 @@ public sealed partial class MpvPlayer
         }
     }
 
+    // Read the other track inside the same lock as the change. A periodic
+    // playback snapshot can predate one or more user actions.
+    internal bool ChangeSubtitleTrack(long id, bool secondary, out bool promoted)
+    {
+        lock (_gate)
+        {
+            EnsureInitialized();
+            var currentPrimary = (long)ReadNumber("sid", -1);
+            var currentSecondary = (long)ReadNumber("secondary-sid", -1);
+            promoted = !secondary && id > 0 && id == currentSecondary;
+            if (secondary && id > 0 && id == currentPrimary) return false;
+            SelectSubtitlePair(secondary ? currentPrimary : id, secondary ? id : currentSecondary);
+            return true;
+        }
+    }
+
+    internal PlayerSnapshot ReadSubtitleSnapshot(PlayerSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            EnsureInitialized();
+            return snapshot with
+            {
+                SubtitleTracks = ReadSubtitleTracks(),
+                SelectedSubtitleId = (long)ReadNumber("sid", -1),
+                SelectedSecondarySubtitleId = (long)ReadNumber("secondary-sid", -1),
+                SubtitleRevision = _subtitleRevision
+            };
+        }
+    }
+
     internal void SelectSubtitlePair(long primary, long secondary)
     {
         lock (_gate)
         {
             EnsureInitialized();
+            _subtitleRevision++;
             if (primary == secondary) secondary = -1;
             var previous = (long)ReadNumber("secondary-sid", -1);
             if (previous > 0 && previous != secondary) SelectSecondarySubtitle(-1);
