@@ -9,14 +9,29 @@ namespace LocalPlayer;
 /// <summary>Publishes one reset per batch and only updates the two affected playing flags.</summary>
 public sealed class QueueCollection : ObservableCollection<QueueEntry>
 {
-    private Dictionary<string, QueueEntry>? _byPath;
+    private Dictionary<string, int>? _byPath;
+    private string[]? _paths;
     private QueueEntry? _playing;
+
+    // Workers retain their original order snapshot even if the live queue is reordered.
+    internal IReadOnlyList<string> Paths => _paths ??= this.Select(row => row.Path).ToArray();
+
+    internal int IndexOfPath(string? path)
+    {
+        if (path is null) return -1;
+        if (_byPath is null)
+        {
+            var index = new Dictionary<string, int>(Count, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < Count; i++) index.Add(this[i].Path, i);
+            _byPath = index;
+        }
+        return _byPath.GetValueOrDefault(path, -1);
+    }
 
     public QueueEntry? FindPath(string? path)
     {
-        if (path is null) return null;
-        _byPath ??= this.ToDictionary(row => row.Path, StringComparer.OrdinalIgnoreCase);
-        return _byPath.GetValueOrDefault(path);
+        int index = IndexOfPath(path);
+        return index < 0 ? null : this[index];
     }
 
     public void MarkPlaying(string? path)
@@ -30,7 +45,8 @@ public sealed class QueueCollection : ObservableCollection<QueueEntry>
 
     protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action != NotifyCollectionChangedAction.Move) _byPath = null;
+        _paths = null;
+        _byPath = null;
         base.OnCollectionChanged(e);
     }
 

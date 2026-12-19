@@ -11,7 +11,11 @@ internal static partial class Program
 {
     // Exercise Windows OLE hit testing, including the disabled child HWND created
     // by embedded mpv. Move only this non-activating test window, never the pointer.
-    private static void VerifyVideoDrop() => WithQueueRegressionState(folder =>
+    private static void VerifyVideoDrop() => VerifyVideoDrop(direct: false);
+
+    // Drive the registered target with a real CF_HDROP data object without
+    // needing a stationary desktop pointer. --video-drop also checks hit testing.
+    private static void VerifyVideoDrop(bool direct) => WithQueueRegressionState(folder =>
     {
         var sample = Path.Combine(RepositoryRoot(), "artifacts", "smoke", "同名字幕演示.avi");
         Environment.SetEnvironmentVariable("LOCALPLAYER_MPV_PATH",
@@ -30,7 +34,7 @@ internal static partial class Program
         {
             WindowStartupLocation = WindowStartupLocation.Manual, Left = -32000, Top = -32000,
             Width = 1520, Height = 660, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
-            Opacity = 0.01, ShowInTaskbar = false, ShowActivated = false, Topmost = true
+            Opacity = 0.01, ShowInTaskbar = false, ShowActivated = false, Topmost = !direct
         };
         var video = (NativeVideoHost)Field(window, "_videoHost")!;
         var surface = Element(window, "VideoContainer");
@@ -57,6 +61,20 @@ internal static partial class Program
             {
                 window.UpdateLayout();
                 var relative = new Point(surface.ActualWidth * fraction, surface.ActualHeight / 2);
+                if (direct)
+                {
+                    var target = video.RegisteredDropTarget ??
+                        throw new InvalidOperationException("Video host did not register its OLE target.");
+                    var data = (System.Runtime.InteropServices.ComTypes.IDataObject)new DataObject(DataFormats.FileDrop, paths);
+                    var point = surface.PointToScreen(relative);
+                    long coordinates = ((long)(int)point.Y << 32) | (uint)(int)point.X;
+                    var allowed = DragDropEffects.Copy | DragDropEffects.Move;
+                    target.DragEnter(data, 0, coordinates, ref allowed);
+                    Equal(DragDropEffects.Copy, allowed, "Drag must not move the original file.");
+                    target.Drop(data, 0, coordinates, ref allowed);
+                    Equal(DragDropEffects.Copy, allowed, "Drop did not deliver the files.");
+                    return;
+                }
                 for (int i = 0; i < 2; i++)
                 {
                     True(GetCursorPos(out var point), "Cannot locate pointer for OLE test.");
@@ -86,7 +104,8 @@ internal static partial class Program
                 Console.WriteLine($"Drop at {fraction:P0} of the video area: {result}, native drops: {nativeDrops}");
                 Equal(DragDropEffects.Copy, result, "Drop rejected or unsafe effect.");
             }
-            DropAt(.5, first);
+            if (direct) window.OpenLaunchPaths([first]);
+            else DropAt(.5, first);
             WaitForClip(first);
             long generation = State()!.Session!.Generation;
             True(surface.ActualWidth > 2.5 * surface.ActualHeight, "Fixture must have black side bars.");

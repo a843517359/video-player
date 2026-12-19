@@ -24,22 +24,12 @@ public partial class MainWindow
         var dialog = new SubtitlePreferencesWindow(previous) { Owner = this };
         if (dialog.ShowDialog() != true) return;
         var selected = dialog.Settings;
-        if (_player.IsInitialized && selected.TextEncoding != previous.TextEncoding &&
-            !RunPlayer(() => _player.SetSubtitleEncoding(selected.TextEncoding))) return;
-        _preferences.Value.SubtitleDiscovery = selected;
+        if (!RunPlayer(() => _subtitles.SetDiscovery(selected, _ended ? null : _snapshot))) return;
         _updatingControls = true;
         try { SelectEncodingPickerItem(selected.TextEncoding); }
         finally { _updatingControls = false; }
         if (_mediaLoaded && !_ended && _currentPath is { } path)
-        {
-            if (selected.TextEncoding != previous.TextEncoding)
-            {
-                foreach (var track in _snapshot?.SubtitleTracks.Where(track => track.IsExternal) ?? [])
-                    RunPlayer(() => _player.ReloadSubtitle(track.Id));
-            }
-            _rescanRequested = true;
-            _subtitleWatcher.Watch(path, selected, immediate: true);
-        }
+            RunPlayer(() => _subtitles.Rescan(_subtitleWatcher, path));
         _ = SaveInBackgroundAsync();
     }
 

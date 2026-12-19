@@ -10,6 +10,8 @@ After running the playback smoke suite, pass `--realvideo artifacts/smoke/rv20.r
 
 The opt-in `--video-drop` check uses the AVI from `scripts/Create-SmokeSample.ps1` and an independent process as the Windows OLE file source. Keep the pointer still while the test briefly positions its nearly transparent, non-activating window under it. The check covers the idle surface, black bars, fullscreen layout, multi-file order, matching subtitles and a separate subtitle drop. It cancels when the pointer leaves the test window.
 
+The `--window-playback` suite also calls the registered video host's OLE target directly with a Windows file list. It verifies the copy effect, session replacement, queue ordering and a subtitle-only drop without moving a window under the pointer. Desktop hit testing and cross-process routing remain specific to `--video-drop`.
+
 Visibility tests cover manual hide, deliberate bottom-edge reentry, H toggle, suppression of repeated toggles, suspension and idle timeouts. On wide screens the controls can move horizontally within the dock. The tests verify that the saved horizontal position survives resizing and fullscreen transitions, canceled drags restore the starting position, reset centers the controls and the old floating toolbar's vertical offset cannot move the dock over the video.
 
 Sidebar checks exercise the header toggle, saved visibility, queue selection and video width. Slider tests cover the first click without keyboard focus, hit targets near both edges, rapid clicks before layout, drag clamping and capture loss. The optional playback checks verify live volume, seeking on release, three-second taps and held-key seeking in both directions. The separate playback smoke suite checks libmpv keydown and keyup events.

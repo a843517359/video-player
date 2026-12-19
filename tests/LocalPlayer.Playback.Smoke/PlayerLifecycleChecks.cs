@@ -8,14 +8,10 @@ internal static partial class Program
 {
     private const BindingFlags NonPublicInstance = BindingFlags.NonPublic | BindingFlags.Instance;
 
-    private static MpvNative NativeOf(MpvPlayer player) =>
-        (MpvNative)typeof(MpvPlayer).GetField("_native", NonPublicInstance)!.GetValue(player)!;
+    private static MpvNative NativeOf(MpvPlayer player) => player.Engine.Native;
 
     private static void ReplaceNative(MpvNative native, string field, Delegate replacement) =>
         typeof(MpvNative).GetField(field, NonPublicInstance)!.SetValue(native, replacement);
-
-    private static object? InvokeMpvMethod(MpvPlayer player, string name, params object[] args) =>
-        typeof(MpvPlayer).GetMethod(name, NonPublicInstance)!.Invoke(player, args);
 
     private static async Task VerifyPlayerLifecycleAsync(string video)
     {
@@ -64,10 +60,10 @@ internal static partial class Program
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
                     rejectRestore = false;
-                    InvokeMpvMethod(player, "InstallEnhancement", new EnhancementPlan(mode, 640, 360, ""));
+                    lock (player.Engine.Gate) player.Enhancement.Install(new EnhancementPlan(mode, 640, 360, ""));
                     Require(!string.IsNullOrEmpty(ReadProperty(player, option)), "Native enhancement was not installed.");
                     rejectRestore = attempt > 0;
-                    InvokeMpvMethod(player, "ResetEnhancement");
+                    lock (player.Engine.Gate) player.Enhancement.Reset(player.CurrentSession);
                     Require(failures == attempt + 1 && restores == attempt, "Remove/restore failures were not exercised.");
                     if (attempt == 0)
                     {
@@ -105,12 +101,11 @@ internal static partial class Program
                 var get = native.GetPropertyString;
                 MpvNative.GetPropertyStringDelegate slow = (handle, name) => name == "time-pos" ? IntPtr.Zero : get(handle, name);
                 ReplaceNative(native, "GetPropertyString", slow);
-                InvokeMpvMethod(player, "BeginOverflowRecovery");
-                SetPlayerField(player, "_recoveryStarted", Stopwatch.GetTimestamp() - (timeout ? 31 : 6) * Stopwatch.Frequency);
-                Require(InvokeMpvMethod(player, "TryRecoverOverflow") is false, "Recovery succeeded without media time.");
+                player.BeginOverflowRecovery(Stopwatch.GetTimestamp() - (timeout ? 31 : 6) * Stopwatch.Frequency);
+                Require(!player.TryRecoverOverflow(), "Recovery succeeded without media time.");
                 ReplaceNative(native, "GetPropertyString", get);
                 if (!timeout)
-                    Require(InvokeMpvMethod(player, "TryRecoverOverflow") is true, "Slow opening was abandoned too early.");
+                    Require(player.TryRecoverOverflow(), "Slow opening was abandoned too early.");
                 StartDeferredEvents(player);
                 if (timeout)
                 {

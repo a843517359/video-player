@@ -56,6 +56,7 @@ internal static partial class Program
             Run("MainWindow selects a ready sidecar while another is locked and preserves playback on a missing next file", VerifyWindowPlayback);
             Run("A second launch replaces playback, saves progress and switches the folder queue and subtitles", VerifyLaunchReplacement);
             Run("Opening cue at 2x, independent secondary styling and delays, restoration, rescanning and fallback", VerifySubtitlePlayback);
+            Run("Registered OLE target replaces the playing media once and accepts a separate subtitle", () => VerifyVideoDrop(direct: true));
             return Checks.All(check => check.Passed) ? 0 : 1;
         }
 
@@ -193,6 +194,8 @@ internal static partial class Program
         Run("F text-entry guard classifies controls and visual descendants without keyboard input", VerifyFocusClassification);
         Run("Playback shortcut guard preserves interactive controls and their child elements", VerifyInputControlClassification);
         RunControllerChecks();
+        RunQueueModeChecks();
+        RunSubtitleControllerChecks();
         RunQueueResumeWindowChecks();
         RunSidebarChecks();
         RunSliderChecks();

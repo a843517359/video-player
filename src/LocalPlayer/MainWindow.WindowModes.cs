@@ -1,4 +1,5 @@
 using System.Windows;
+using LocalPlayer.Controllers;
 using LocalPlayer.Infrastructure;
 
 namespace LocalPlayer;
@@ -6,27 +7,30 @@ namespace LocalPlayer;
 public partial class MainWindow
 {
     private WindowPreferences WindowOptions => _preferences.Value.Window ??= new();
-    private Rect _normalBeforeCompact = Rect.Empty;
-    private bool _maximizedBeforeCompact;
+    private WindowModeController? _windowModes;
+    private WindowModeController WindowModes => _windowModes ??= new(WindowOptions);
+
+    private WindowPlacement CurrentPlacement()
+    {
+        var bounds = RestoreBounds;
+        return new(bounds.Left, bounds.Top, bounds.Width, bounds.Height, WindowState == WindowState.Maximized);
+    }
 
     private void RestoreWindowOptions()
     {
         Topmost = WindowOptions.AlwaysOnTop;
         ApplyWindowedLayout();
-        if (WindowOptions.Width is >= 940 and <= 12000 && WindowOptions.Height is >= 650 and <= 12000)
+        if (WindowModes.StartupSize is { } size)
         {
-            Width = WindowOptions.Width.Value;
-            Height = WindowOptions.Height.Value;
+            Width = size.Width;
+            Height = size.Height;
         }
-        if (WindowOptions.Left is { } left && WindowOptions.Top is { } top &&
-            double.IsFinite(left) && double.IsFinite(top) &&
-            left >= SystemParameters.VirtualScreenLeft && top >= SystemParameters.VirtualScreenTop &&
-            left < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 100 &&
-            top < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 80)
+        if (WindowModes.StartupPosition(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight) is { } location)
         {
             WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = left;
-            Top = top;
+            Left = location.Left;
+            Top = location.Top;
         }
         if (WindowOptions.Maximized) WindowState = WindowState.Maximized;
     }
@@ -34,29 +38,18 @@ public partial class MainWindow
     private void RestoreCompactMode()
     {
         if (!WindowOptions.Compact) return;
-        WindowOptions.Compact = false;
-        ToggleCompactMode();
+        EnterCompactLayout();
+        ApplyWindowedLayout();
     }
 
-    private void RememberWindowOptions()
-    {
-        if (_fullscreen) return;
-        var bounds = WindowOptions.Compact ? _normalBeforeCompact : RestoreBounds;
-        if (bounds.IsEmpty || !double.IsFinite(bounds.X) || !double.IsFinite(bounds.Y)) return;
-        WindowOptions.Left = bounds.X;
-        WindowOptions.Top = bounds.Y;
-        WindowOptions.Width = bounds.Width;
-        WindowOptions.Height = bounds.Height;
-        WindowOptions.Maximized = WindowOptions.Compact ? _maximizedBeforeCompact : WindowState == WindowState.Maximized;
-    }
+    private void RememberWindowOptions() => WindowModes.Remember(CurrentPlacement(), _fullscreen);
 
     private void SidebarToggle_Click(object sender, RoutedEventArgs e) => ToggleSidebar();
 
     private void ToggleSidebar()
     {
         if (_fullscreen) SetFullscreen(false);
-        if (WindowOptions.Compact) ToggleCompactMode();
-        WindowOptions.SidebarHidden = !WindowOptions.SidebarHidden;
+        if (WindowModes.ToggleSidebar() is { } normal) RestoreNormalLayout(normal);
         ApplyWindowedLayout();
         _ = SaveInBackgroundAsync();
     }
@@ -64,40 +57,41 @@ public partial class MainWindow
     private void ToggleCompactMode()
     {
         if (_fullscreen) SetFullscreen(false);
-        var compact = !WindowOptions.Compact;
-        if (compact)
-        {
-            _normalBeforeCompact = RestoreBounds;
-            _maximizedBeforeCompact = WindowState == WindowState.Maximized;
-            WindowState = WindowState.Normal;
-            MinWidth = 580;
-            MinHeight = 325;
-            Width = 620;
-            Height = 405;
-        }
-        else
-        {
-            MinWidth = 940;
-            MinHeight = 650;
-            if (!_normalBeforeCompact.IsEmpty)
-            {
-                Left = _normalBeforeCompact.Left;
-                Top = _normalBeforeCompact.Top;
-                Width = _normalBeforeCompact.Width;
-                Height = _normalBeforeCompact.Height;
-            }
-            if (_maximizedBeforeCompact) WindowState = WindowState.Maximized;
-        }
-        WindowOptions.Compact = compact;
+        if (WindowOptions.Compact) RestoreNormalLayout(WindowModes.ExitCompact());
+        else EnterCompactLayout();
         ApplyWindowedLayout();
         _ = SaveInBackgroundAsync();
+    }
+
+    private void EnterCompactLayout()
+    {
+        WindowModes.EnterCompact(CurrentPlacement());
+        WindowState = WindowState.Normal;
+        MinWidth = 580;
+        MinHeight = 325;
+        Width = 620;
+        Height = 405;
+    }
+
+    private void RestoreNormalLayout(WindowPlacement? placement)
+    {
+        MinWidth = 940;
+        MinHeight = 650;
+        if (placement is { IsValid: true } normal)
+        {
+            Left = normal.Left;
+            Top = normal.Top;
+            Width = normal.Width;
+            Height = normal.Height;
+        }
+        if (placement?.Maximized == true) WindowState = WindowState.Maximized;
     }
 
     private void ApplyWindowedLayout()
     {
         if (_fullscreen) return;
         var compact = WindowOptions.Compact;
-        var showSidebar = !compact && !WindowOptions.SidebarHidden;
+        var showSidebar = WindowModes.ShowSidebar;
         Header.Visibility = Footer.Visibility = ActiveSubtitleBar.Visibility =
             compact ? Visibility.Collapsed : Visibility.Visible;
         VideoHeading.Visibility = compact || _currentPath is null ? Visibility.Collapsed : Visibility.Visible;

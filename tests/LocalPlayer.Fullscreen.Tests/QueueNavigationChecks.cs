@@ -34,7 +34,7 @@ internal static partial class Program
         try
         {
             player.Initialize(host.Handle);
-            Invoke(window, "SetQueue", (object)paths);
+            window.QueueController.SetQueue(paths);
             Invoke(window, "PlayFile", paths[0], false, false);
             WaitFor(0);
             Equal(2, Step(1), "Manual next failed to skip the offline row.");

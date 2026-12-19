@@ -27,7 +27,7 @@ internal static partial class Program
             player.SetPause(true);
             await WaitUntil(() => PlayingEntryId(player) == current.PlaylistEntryId && ReadProperty(player, "time-pos") is not null,
                 "Replacement did not load.");
-            var native = (MpvNative)typeof(MpvPlayer).GetField("_native", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(player)!;
+            var native = NativeOf(player);
             var original = native.WaitEvent;
             int overflow = 0;
             MpvNative.WaitEventDelegate count = (context, seconds) =>

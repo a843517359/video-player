@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using LocalPlayer.Controllers;
 using LocalPlayer.Infrastructure;
 using LocalPlayer.Views;
 using Microsoft.Win32;
@@ -16,60 +17,56 @@ public partial class MainWindow
 {
     private ListCollectionView? _queueView;
     private QueueWindow? _queueWindow;
-    private bool _initializingQueue;
-    private CancellationTokenSource? _folderQueueScan;
-    private Func<string, CancellationToken, Task<IReadOnlyList<string>>> _folderQueueReader = (folder, token) =>
-        Task.Run(() => MediaFiles.InFolder(folder, token), token);
+    private QueueController? _queueController;
+    internal QueueController QueueController => _queueController ??=
+        new(_queue, _preferences.Value, Playback, _mediaOpen, DispatchQueueUpdateAsync);
+
+    private Task DispatchQueueUpdateAsync(Action update) => Dispatcher.InvokeAsync(() =>
+    {
+        if (!_closing) update();
+    }).Task;
 
     private void InitializeQueueFeatures()
     {
-        _preferences.Value.NormalizeQueuePreferences();
+        QueueController.Changed += QueueChanged;
+        QueueController.AvailabilityChecked += ShowQueueAvailability;
+        QueueController.ProbeFailed += error => Log(error.ToString());
         _queueView = new ListCollectionView(_queue)
         {
             Filter = value => value is QueueEntry item && item.Path.Contains(QueueTools.SearchText, StringComparison.OrdinalIgnoreCase)
         };
         QueueList.ItemsSource = _queueView;
         AttachQueueDragSorting(QueueList);
-        QueueTools.SetRestoreQueueState(_preferences.Value.RestoreQueueOnStartup);
-        if (_preferences.Value.RestoreQueueOnStartup)
+        QueueTools.SetRestoreQueueState(QueueController.RestoreOnStartup);
+        var restored = QueueController.Restore();
+        if (restored > 0)
         {
-            // Offline/removable devices must not turn restoration into a destructive queue edit.
-            var restored = _preferences.Value.QueuePaths.ToArray();
-            _initializingQueue = true;
-            try { SetQueue(restored); }
-            finally { _initializingQueue = false; }
-            if (restored.Length > 0)
-            {
-                var unavailable = _queue.Count(item => !item.IsAvailable);
-                StatusText.Text = _queueAvailability is not null ? $"已恢复 {restored.Length} 条队列记录 · 正在后台检查文件"
-                    : unavailable > 0 ? $"已恢复 {restored.Length} 条队列记录 · {unavailable} 条暂不可用，记录已保留"
-                    : $"已恢复 {restored.Length} 个视频的播放队列，选择后即可播放";
-            }
+            var unavailable = _queue.Count(item => !item.IsAvailable);
+            StatusText.Text = QueueController.IsChecking ? $"已恢复 {restored} 条队列记录 · 正在后台检查文件"
+                : unavailable > 0 ? $"已恢复 {restored} 条队列记录 · {unavailable} 条暂不可用，记录已保留"
+                : $"已恢复 {restored} 个视频的播放队列，选择后即可播放";
         }
         _history.Migrate();
         RefreshQueueEmptyState();
     }
 
-    // Called once after a batch edit, including the existing SetQueue path.
-    private void QueueChanged()
+    private void QueueChanged(bool persist)
     {
-        CancelPendingFolderQueueScan();
-        if (_queue.Count == 0)
-        {
-            _navigator.Reset(null);
-            _queueAvailability?.Cancel();
-            _queueAvailability = null;
-        }
         QueueCount.Text = _queue.Count.ToString(CultureInfo.InvariantCulture);
-        _preferences.Value.QueuePaths = _queue.Take(PlayerPreferences.MaxRestoredQueueEntries).Select(item => item.Path).ToList();
         QueueCount.ToolTip = RestoreLimitNotice();
-        MarkQueuePlaying();
         RefreshQueueEmptyState();
-        if (_ready && !_initializingQueue) _ = SaveInBackgroundAsync();
+        if (_ready && persist) _ = SaveInBackgroundAsync();
+    }
+
+    private void ShowQueueAvailability(int offline)
+    {
+        if (StatusText.Text.Contains("正在后台检查文件", StringComparison.Ordinal))
+            ShowQueueStatus(offline == 0 ? $"队列已就绪 · {_queue.Count} 个视频"
+                : $"队列检查完成 · {offline} 条暂不可用，记录已保留");
     }
 
     private string? RestoreLimitNotice() =>
-        _preferences.Value.RestoreQueueOnStartup && _queue.Count > PlayerPreferences.MaxRestoredQueueEntries
+        QueueController.RestoreLimitExceeded
             ? $"启动时仅恢复前 {PlayerPreferences.MaxRestoredQueueEntries} 条，保存播放列表可保留全部视频" : null;
 
     private void ShowQueueStatus(string message)
@@ -79,80 +76,26 @@ public partial class MainWindow
         _queueWindow?.ShowStatus(message);
     }
 
-    private void CancelPendingFolderQueueScan()
-    {
-        _mediaOpen.CancelPending();
-        CancelQueueNavigation();
-        var pending = _folderQueueScan;
-        _folderQueueScan = null;
-        pending?.Cancel();
-    }
+    private void CancelPendingFolderQueueScan() => QueueController.CancelPending();
 
-    internal async Task ScanFolderQueueAsync(string folder, string expectedPath)
-    {
-        CancelPendingFolderQueueScan();
-        var pending = new CancellationTokenSource();
-        _folderQueueScan = pending;
-        List<QueueEntry> rows = [];
-        Exception? error = null;
-        try
+    internal Task ScanFolderQueueAsync(string folder, string expectedPath) =>
+        QueueController.ScanAsync(folder, expectedPath, () =>
         {
-            try
-            {
-                var paths = await _folderQueueReader(folder, pending.Token).ConfigureAwait(false);
-                rows = await Task.Run(() => QueueCollection.PrepareScannedRows(paths, expectedPath, pending.Token), pending.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception exception) { error = exception; }
-            if (Dispatcher.HasShutdownStarted) return;
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (!ReferenceEquals(_folderQueueScan, pending)) return;
-                _folderQueueScan = null;
-                if (_closing || pending.IsCancellationRequested || error is OperationCanceledException) return;
-                if (!SamePath(expectedPath, _currentPath) || !(_mediaLoaded || _opening)) return;
-                if (error is not null)
-                {
-                    StatusText.Text = "无法读取视频目录：" + error.Message;
-                    Log(error.ToString());
-                    return;
-                }
-                ReplaceQueue(rows, resetNavigation: false, background: false);
-                QueueList.SelectedItem = _queue.FindPath(_currentPath);
-                _queueScrollPending = true;
-                if (PlaylistTab.IsSelected && QueueList.SelectedItem is not null) QueueList.ScrollIntoView(QueueList.SelectedItem);
-                ShowQueueStatus($"同目录队列已就绪 · {_queue.Count} 个视频");
-                if (_ended) _ = NavigateQueueAsync(1, automatic: true);
-            });
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception exception) { OnUi(() => Log("后台队列更新：" + exception)); }
-        finally { pending.Dispose(); }
-    }
-
-    private void MarkQueuePlaying() => _queue.MarkPlaying((_mediaLoaded || _opening) && !_ended ? _currentPath : null);
-
-    private void SetQueue(IEnumerable<string> paths)
-    {
-        var unique = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        bool background = NeedsBackgroundProbe(unique);
-        var entries = unique.Select(path => new QueueEntry(path, background ? true : null)).ToList();
-        ReplaceQueue(entries, resetNavigation: true, background);
-    }
-
-    private void ReplaceQueue(List<QueueEntry> entries, bool resetNavigation, bool background)
-    {
-        _queueAvailability?.Cancel();
-        _queueAvailability = null;
-        _queue.ReplaceAll(entries);
-        if (resetNavigation) _navigator.Reset(_queue.FindPath(_currentPath)?.Path);
-        QueueChanged();
-        if (background)
+            QueueList.SelectedItem = _queue.FindPath(_currentPath);
+            _queueScrollPending = true;
+            if (PlaylistTab.IsSelected && QueueList.SelectedItem is not null) QueueList.ScrollIntoView(QueueList.SelectedItem);
+            ShowQueueStatus($"同目录队列已就绪 · {_queue.Count} 个视频");
+            if (_ended) _ = NavigateQueueAsync(1, automatic: true);
+        }, error =>
         {
-            _queueAvailability = new();
-            _ = ProbeQueueAsync(entries, _queueAvailability);
-        }
-    }
+            StatusText.Text = "无法读取视频目录：" + error.Message;
+            Log(error.ToString());
+        });
+
+    private void MarkQueuePlaying() => QueueController.MarkPlaying();
+
+    private void ReplaceQueue(List<QueueEntry> entries, bool resetNavigation, bool background) =>
+        QueueController.Replace(entries, resetNavigation, background);
 
     private void QueueTools_SearchChanged(object? sender, EventArgs e)
     {
@@ -178,14 +121,14 @@ public partial class MainWindow
             case "up": MoveQueueSelection(list, -1); break;
             case "down": MoveQueueSelection(list, 1); break;
             case "clear":
-                _queue.Clear(); QueueChanged();
+                QueueController.Clear();
                 StatusText.Text = "播放队列已清空，当前视频继续播放";
                 break;
             case "save": _ = SaveQueueFileAsync(); break;
             case "load": _ = LoadQueueFileAsync(); break;
             case "history": ShowHistory(); break;
             case "restore":
-                _preferences.Value.RestoreQueueOnStartup = args.Value;
+                QueueController.RestoreOnStartup = args.Value;
                 QueueTools.SetRestoreQueueState(args.Value);
                 _queueWindow?.Tools.SetRestoreQueueState(args.Value);
                 QueueCount.ToolTip = RestoreLimitNotice();
@@ -208,17 +151,8 @@ public partial class MainWindow
 
     private void AppendQueuePaths(IEnumerable<string> paths)
     {
-        // The file picker has already verified the selection. Avoid probing
-        // a remote file again on the dispatcher while appending it.
-        var added = paths.Where(MediaFiles.IsVideo).Select(Path.GetFullPath)
-            .Distinct(StringComparer.OrdinalIgnoreCase).Where(path => _queue.FindPath(path) is null)
-            .Select(path => new QueueEntry(path, true)).ToList();
-        if (added.Count > 0)
-        {
-            _queue.AddRange(added);
-            QueueChanged();
-        }
-        ShowQueueStatus(added.Count > 0 ? $"已追加 {added.Count} 个视频，当前播放不变" : "没有新增视频，重复项已跳过");
+        var added = QueueController.Append(paths);
+        ShowQueueStatus(added > 0 ? $"已追加 {added} 个视频，当前播放不变" : "没有新增视频，重复项已跳过");
     }
 
     private void RemoveQueueSelection(ListBox list)
@@ -226,8 +160,7 @@ public partial class MainWindow
         if (list.SelectedItem is not QueueEntry selected) { StatusText.Text = "请先选择要移除的视频"; return; }
         var selectedIndex = list.SelectedIndex;
         var current = SamePath(selected.Path, _currentPath);
-        _queue.Remove(selected);
-        QueueChanged();
+        QueueController.Remove(selected);
         list.SelectedIndex = Math.Min(selectedIndex, list.Items.Count - 1);
         StatusText.Text = current ? "已从队列移除，当前视频继续播放；原文件保留" : "已从队列移除，原文件保留";
     }
@@ -239,9 +172,7 @@ public partial class MainWindow
         var visibleIndex = list.Items.IndexOf(selected);
         var targetVisible = visibleIndex + direction;
         if (targetVisible < 0 || targetVisible >= list.Items.Count || list.Items[targetVisible] is not QueueEntry target) return;
-        var targetIndex = _queue.IndexOf(target);
-        _queue.Move(_queue.IndexOf(selected), targetIndex);
-        QueueChanged();
+        if (!QueueController.Move(selected, target)) return;
         list.SelectedItem = selected;
         list.ScrollIntoView(selected);
         StatusText.Text = "播放顺序已更新";
@@ -255,10 +186,9 @@ public partial class MainWindow
         var dialog = new SaveFileDialog { Title = "保存播放列表", Filter = "UTF-8 播放列表|*.m3u8", DefaultExt = ".m3u8", FileName = "播放列表.m3u8" };
         if (dialog.ShowDialog(QueueDialogOwner) != true) return;
         var destination = dialog.FileName;
-        var paths = _queue.Select(item => item.Path).ToArray();
         try
         {
-            var count = await Task.Run(() => QueueFile.Write(destination, paths));
+            var count = await QueueController.ExportAsync(destination);
             if (!_closing) ShowQueueStatus($"已保存 {count} 个视频的播放列表");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
@@ -269,32 +199,17 @@ public partial class MainWindow
     {
         var dialog = new OpenFileDialog { Title = "载入播放列表（替换当前队列）", Filter = "播放列表|*.m3u8;*.m3u;*.txt|所有文件|*.*" };
         if (dialog.ShowDialog(QueueDialogOwner) != true) return;
-        var source = dialog.FileName;
-        CancelPendingFolderQueueScan();
-        using var request = _mediaOpen.Begin();
-        var token = request.Token;
-        List<QueueEntry> rows;
-        try
-        {
-            rows = await Task.Run(() => QueueFile.Read(source, token).Select(path => new QueueEntry(path, true)).ToList(), token);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            if (_mediaOpen.Complete(request) && !_closing) ShowQueueStatus("无法载入播放列表：" + exception.Message);
-            return;
-        }
-        if (!_mediaOpen.Complete(request) || _closing) return;
-        if (rows.Count == 0) { ShowQueueStatus("列表中没有找到本地视频条目，队列未改变"); return; }
-        ReplaceQueue(rows, resetNavigation: true, background: true);
-        ShowQueueStatus($"已载入 {rows.Count} 条队列记录 · 正在后台检查文件");
+        await QueueController.ImportAsync(dialog.FileName, count =>
+            ShowQueueStatus(count == 0 ? "列表中没有找到本地视频条目，队列未改变" :
+                $"已载入 {count} 条队列记录 · 正在后台检查文件"),
+            error => ShowQueueStatus("无法载入播放列表：" + error.Message));
     }
 
     private void ShowQueueWindow()
     {
         if (_queueWindow is { IsDrawer: true }) { _queueWindow.Close(); return; }
         if (_queueWindow is not null) { _queueWindow.Activate(); return; }
-        var window = new QueueWindow(_queue, _preferences.Value.RestoreQueueOnStartup) { Owner = this };
+        var window = new QueueWindow(_queue, QueueController.RestoreOnStartup) { Owner = this };
         _queueWindow = window;
         window.PlayRequested += async path =>
         {
@@ -321,10 +236,7 @@ public partial class MainWindow
     private void OnQueueMediaLoaded()
     {
         _history.Started();
-        if (_currentPath is not null && _preferences.Value.PlaybackOrder == PlaybackOrder.Shuffle)
-            _navigator.Loaded(_currentPath, _pendingQueueTarget);
-        _pendingQueueTarget = null;
-        MarkQueuePlaying();
+        QueueController.Loaded();
     }
 
     private void ShowHistory()
@@ -449,26 +361,12 @@ public partial class MainWindow
             var target = container?.DataContext as QueueEntry;
             var after = container is null || e.GetPosition(container).Y >= container.ActualHeight / 2;
             target ??= list.Items.Cast<QueueEntry>().LastOrDefault();
-            if (target is null || !MoveQueueEntry(entry, target, after)) return;
+            if (target is null || !QueueController.Move(entry, target, after)) return;
             list.SelectedItem = entry;
             list.ScrollIntoView(entry);
             StatusText.Text = "已按拖动位置更新播放顺序";
             e.Effects = DragDropEffects.Move;
         };
-    }
-
-    private bool MoveQueueEntry(QueueEntry entry, QueueEntry target, bool after)
-    {
-        var from = _queue.IndexOf(entry);
-        var destination = _queue.IndexOf(target);
-        if (from < 0 || destination < 0 || ReferenceEquals(entry, target)) return false;
-        if (after) destination++;
-        if (from < destination) destination--;
-        destination = Math.Clamp(destination, 0, _queue.Count - 1);
-        if (from == destination) return false;
-        _queue.Move(from, destination);
-        QueueChanged();
-        return true;
     }
 
     private static QueueEntry? QueueItemAt(ListBox list, DependencyObject? source) => QueueContainerAt(list, source)?.DataContext as QueueEntry;

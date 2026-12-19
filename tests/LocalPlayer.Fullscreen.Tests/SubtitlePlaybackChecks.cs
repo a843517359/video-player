@@ -33,7 +33,7 @@ internal static partial class Program
         var preferences = ((PreferencesStore)Field(window, "_preferences")!).Value;
         preferences.SecondarySubtitleStyle = new SubtitleStyleSettings { VerticalPosition = 8, FontSize = 62, TextColor = "#00FF00" };
         PlayerSnapshot? Snapshot() => window.Playback.Snapshot;
-        string? Read(string key) { lock (Field(player, "_gate")!) return (string?)Invoke(player, "ReadString", key); }
+        string? Read(string key) { lock (player.Engine.Gate) return player.Engine.ReadString(key); }
         string Label(string field) => ((TextBlock)Element(window, field)).Text;
         bool HasGreenText(string path)
         {

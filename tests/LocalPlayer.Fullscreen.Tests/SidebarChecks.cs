@@ -15,7 +15,7 @@ internal static partial class Program
             var video = Element(window, "VideoSurface");
             var tabs = (TabControl)Element(window, "SidebarTabs");
             var list = (ListBox)Element(window, "QueueList");
-            Invoke(window, "SetQueue", (object)new[] { Path.Combine(folder, "one.mkv"), Path.Combine(folder, "two.mkv") });
+            window.QueueController.SetQueue(new[] { Path.Combine(folder, "one.mkv"), Path.Combine(folder, "two.mkv") });
             tabs.SelectedItem = Element(window, "PlaylistTab");
             list.SelectedIndex = 1;
 

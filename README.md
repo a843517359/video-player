@@ -1,6 +1,6 @@
 # 本地播放器 LocalPlayer
 
-**0.6.0 · Windows 10/11 x64 · C# / WPF / libmpv**
+**0.6.1 · Windows 10/11 x64 · C# / WPF / libmpv**
 
 打开一集视频，播放器会在同一文件夹查找同名字幕，并把其他视频按自然顺序加入队列。想同时看中英文时，可以分别选择主字幕和第二字幕，单独调整位置、样式和延迟。下次打开同一部影片，播放器会记住进度和字幕选择。
 
@@ -178,17 +178,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Create-SmokeSample
 .\.tools\dotnet\dotnet.exe run --project tests/LocalPlayer.Playback.Smoke -c Release -- . --dispose-on-dispatcher
 ```
 
+在兼容 AMD VideoSR 的电脑上，可在最后一条命令末尾加 `--require-amd-sr`，要求验证实际放大输出。测试报告位于 `artifacts/smoke/playback-report.json`。在独立的 Windows 桌面上还可运行窗口测试的 `--video-drop` 检查。测试期间请保持鼠标静止，光标移出测试窗口时系统会取消本次拖放。
+
 ## 代码与文档
 
 | 目录 | 内容 |
 | --- | --- |
-| `src/LocalPlayer/Controllers/` | 打开请求、播放状态机、历史与续播、画质状态展示 |
-| `src/LocalPlayer/Playback/` | libmpv 接口、播放会话、音视频控制和字幕渲染 |
-| `src/LocalPlayer/Subtitles/` | 字幕文件匹配、目录监测、加载与重载、轨道选择与状态展示 |
+| `src/LocalPlayer/Controllers/` | 打开请求、播放状态机、队列和导航、历史与续播、窗口模式、画质状态展示 |
+| `src/LocalPlayer/Playback/` | libmpv 实例、播放会话、事件分发、音频控制、画质增强和字幕渲染 |
+| `src/LocalPlayer/Subtitles/` | 文件匹配、目录监测、双字幕选择与重载、起播等待、样式预览和偏好 |
 | `src/LocalPlayer/Infrastructure/` | 本地偏好、队列、快捷键和全屏窗口管理 |
 | `src/LocalPlayer/Views/`、`src/LocalPlayer/Themes/` | 设置窗口、队列、界面样式和颜色 |
 | `scripts/`、`tests/` | 依赖准备、构建发布、样片生成和测试项目 |
 
+- [0.6.1 播放内核与模块边界](docs/0.6.1-播放内核.md)
 - [0.5.2 全屏底栏与验收记录](docs/0.5.2-升级与验收.md)
 - [0.5.1 功能更新与验收记录](docs/0.5.1-升级与验收.md)
 - [项目总结与代码审查（Word，历史版本）](docs/本地播放器项目总结与代码审查.docx)

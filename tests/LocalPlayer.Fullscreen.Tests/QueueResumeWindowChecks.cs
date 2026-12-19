@@ -39,7 +39,7 @@ internal static partial class Program
             Equal(paths.Length, QueueFile.Write(playlist, paths.Append(paths[0])), "Export count must match actual unique rows.");
             True(QueueFile.Read(playlist).SequenceEqual(paths), "Explicit playlist was truncated at the preference limit.");
             var (window, _) = NewWindow();
-            Invoke(window, "SetQueue", (object)paths);
+            window.QueueController.SetQueue(paths);
             Equal(paths.Length, QueueRows(window).Count, "The live queue discarded rows above the restore limit.");
             True(Element(window, "QueueCount").ToolTip is string message && message.Contains("10000"), "Unannounced restore limit.");
             Equal(PlayerPreferences.MaxRestoredQueueEntries, Preferences(window).Value.QueuePaths.Count, "Startup snapshot should stay bounded.");
@@ -56,7 +56,7 @@ internal static partial class Program
             True(mutex.WaitOne(0), "Test profile lock was already owned.");
             try
             {
-                Invoke(window, "SetQueue", (object)new[] { path });
+                window.QueueController.SetQueue(new[] { path });
                 Equal(path, QueueRows(window).Single().Path, "UI queue was not updated immediately.");
                 Equal(0, new PreferencesStore().Value.QueuePaths.Count, "A small queue performed a synchronous disk write.");
             }
@@ -73,12 +73,12 @@ internal static partial class Program
             File.WriteAllText(playing, "");
             var reader = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             CancellationToken observed = default;
-            SetField(window, "_folderQueueReader", new Func<string, CancellationToken, Task<IReadOnlyList<string>>>((_, token) =>
+            window.QueueController.ReadFolderAsync = (_, token) =>
             {
                 observed = token;
                 return reader.Task;
-            }));
-            Invoke(window, "SetQueue", (object)new[] { playing });
+            };
+            window.QueueController.SetQueue(new[] { playing });
             SeedPlaying(window, playing);
             var scan = window.ScanFolderQueueAsync(folder, playing);
             Invoke(window, "ExecuteQueueCommand", new QueueCommandEventArgs("restore", false), (ListBox)Element(window, "QueueList"));
@@ -120,7 +120,7 @@ internal static partial class Program
             True(initial.Save(), "Fixture preferences could not be saved.");
             var (window, root) = NewWindow();
             var queue = (ObservableCollection<QueueEntry>)Field(window, "_queue")!;
-            PumpUntil(() => Field(window, "_queueAvailability") is null, "Startup availability checks never completed.");
+            PumpUntil(() => !window.QueueController.IsChecking, "Startup availability checks never completed.");
             Equal(2, queue.Count, "An unavailable row disappeared at startup.");
             True(queue.Select(item => item.Path).SequenceEqual(new[] { offline, available }), "Restoration changed the saved order.");
             True(!queue[0].IsAvailable && queue[1].IsAvailable, "Offline rows must remain identifiable and selectable.");
@@ -148,8 +148,8 @@ internal static partial class Program
             initial.Value.QueuePaths = paths.ToList();
             True(initial.Save(), "Large fixture could not be saved.");
             var (window, _) = NewWindow();
-            True(Field(window, "_queueAvailability") is not null, "Large queue validation blocked construction.");
-            PumpUntil(() => Field(window, "_queueAvailability") is null, "Availability checks did not finish.");
+            True(window.QueueController.IsChecking, "Large queue validation blocked construction.");
+            PumpUntil(() => !window.QueueController.IsChecking, "Availability checks did not finish.");
             True(QueueRows(window).Count == 200 && QueueRows(window).All(item => !item.IsAvailable), "A missing row was lost or remained available.");
             var scan = (Task)Invoke(window, "NavigateQueueAsync", 1, false)!;
             PumpQueueScan(scan);
@@ -343,7 +343,7 @@ internal static partial class Program
             var paths = new[] { "Episode10.mkv", "Episode2.mkv", "Episode1.mkv" }.Select(name => Path.Combine(folder, name)).ToArray();
             foreach (var path in paths) File.WriteAllText(path, "");
             var (window, _) = NewWindow();
-            Invoke(window, "SetQueue", (object)new[] { paths[1] });
+            window.QueueController.SetQueue(new[] { paths[1] });
             var resets = 0;
             ((INotifyCollectionChanged)QueueRows(window)).CollectionChanged += (_, _) => resets++;
             SeedPlaying(window, paths[1]);
@@ -365,11 +365,11 @@ internal static partial class Program
             var first = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var second = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var calls = 0;
-            SetField(window, "_folderQueueReader", new Func<string, CancellationToken, Task<IReadOnlyList<string>>>((_, _) => ++calls == 1 ? first.Task : second.Task));
-            Invoke(window, "SetQueue", (object)new[] { older });
+            window.QueueController.ReadFolderAsync = (_, _) => ++calls == 1 ? first.Task : second.Task;
+            window.QueueController.SetQueue(new[] { older });
             SeedPlaying(window, older);
             var oldScan = window.ScanFolderQueueAsync(folder, older);
-            Invoke(window, "SetQueue", (object)new[] { newer });
+            window.QueueController.SetQueue(new[] { newer });
             SeedPlaying(window, newer);
             var newScan = window.ScanFolderQueueAsync(folder, newer);
             first.SetResult([older, neighbor]); PumpQueueScan(oldScan);
@@ -387,8 +387,8 @@ internal static partial class Program
             File.WriteAllText(appended, "");
             var pending = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             CancellationToken observed = default;
-            SetField(window, "_folderQueueReader", new Func<string, CancellationToken, Task<IReadOnlyList<string>>>((_, token) => { observed = token; return pending.Task; }));
-            Invoke(window, "SetQueue", (object)new[] { path });
+            window.QueueController.ReadFolderAsync = (_, token) => { observed = token; return pending.Task; };
+            window.QueueController.SetQueue(new[] { path });
             SeedPlaying(window, path);
             var scan = window.ScanFolderQueueAsync(folder, path);
             pending.SetResult([path, Path.Combine(folder, "directory-neighbor.mkv")]);
@@ -406,8 +406,8 @@ internal static partial class Program
                 var (window, _) = NewWindow();
                 var path = Path.Combine(folder, "session.mkv");
                 var pending = new TaskCompletionSource<IReadOnlyList<string>>(TaskCreationOptions.RunContinuationsAsynchronously);
-                SetField(window, "_folderQueueReader", new Func<string, CancellationToken, Task<IReadOnlyList<string>>>((_, _) => pending.Task));
-                Invoke(window, "SetQueue", (object)new[] { path });
+                window.QueueController.ReadFolderAsync = (_, _) => pending.Task;
+                window.QueueController.SetQueue(new[] { path });
                 SeedPlaying(window, path);
                 var scan = window.ScanFolderQueueAsync(folder, path);
                 if (closing) SetField(window, "_closing", true);

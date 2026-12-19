@@ -50,7 +50,6 @@ public partial class MainWindow : Window
     private double _subtitleDelay;
     private double _volumeBeforeMute = 75;
     private bool _queueScrollPending;
-    private SubtitleStyleSettings? _previewSubtitleStyle;
     private ActiveSubtitlePresentation? _activeSubtitle;
     private VideoPlaybackSettings? _previewVideoSettings;
     private VideoSettingsWindow? _videoSettingsDialog;
@@ -59,6 +58,7 @@ public partial class MainWindow : Window
     {
         _log = new SessionLog(_preferences.DataDirectory);
         _history = new PlaybackHistory(_preferences.Value, Playback);
+        _subtitles = CreateSubtitleController();
         InitializeComponent();
         _fullscreenWindow = new FullscreenWindowController(this);
         _fullscreenUiTimer.Tick += (_, _) => UpdateFullscreenControls();
@@ -100,6 +100,7 @@ public partial class MainWindow : Window
         _videoHost.FilesDropped += QueueFileDrop;
         _player.FilesDropped += QueueFileDrop;
         _player.SessionError += failure => OnUi(() => HandlePlaybackError(failure));
+        _player.Diagnostic += message => _log.Write(LogLevel.Warning, "Playback", message);
         _subtitleWatcher.ScanUpdated += scan => OnUi(() => ApplySubtitleScan(scan));
         _saveTimer.Tick += (_, _) => QueueProgressSave();
         _ready = true;
@@ -141,7 +142,7 @@ public partial class MainWindow : Window
         _player.ConfigureShortcuts(_nativeShortcuts);
         _player.Initialize(_videoHost.Handle);
         _player.SetVolume(VolumeSlider.Value);
-        _player.ApplySubtitleStyle(_previewSubtitleStyle ?? _preferences.Value.SubtitleStyle);
+        _subtitles.ApplyStyle(false);
         _player.ApplyVideoSettings(_previewVideoSettings ?? _preferences.Value.VideoSettings);
         ApplyAudioOptions();
     }
@@ -161,12 +162,12 @@ public partial class MainWindow : Window
     private void MediaLoaded(PlaybackSession session)
     {
         if (!Playback.Loaded(session)) return;
-        RunPlayer(() => _player.ApplySubtitleStyle(_previewSubtitleStyle ?? _preferences.Value.SubtitleStyle));
+        RunPlayer(() => _subtitles.ApplyStyle(false));
         RunPlayer(() => _player.ApplyVideoSettings(_previewVideoSettings ?? _preferences.Value.VideoSettings));
         var bookmark = _preferences.Value.Bookmarks.GetValueOrDefault(session.Path);
         SetDelay(bookmark?.SubtitleDelay ?? 0);
         SetSecondaryDelay(bookmark?.SecondarySubtitleDelay ?? 0);
-        RunPlayer(() => _player.ApplySecondaryStyle(_previewSecondaryStyle ?? _preferences.Value.SecondarySubtitleStyle));
+        RunPlayer(() => _subtitles.ApplyStyle(true));
         if (SpeedPicker.SelectedItem is ComboBoxItem speed)
             RunPlayer(() => _player.SetSpeed(double.Parse((string)speed.Tag, CultureInfo.InvariantCulture)));
         StatusText.Text = "正在播放 · 自动监测字幕";
@@ -221,26 +222,6 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog(this) == true && IsActiveSession(session) && !_ended) LoadManualSubtitle(dialog.FileName);
     }
 
-    private void EncodingPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready || _updatingControls || EncodingPicker.SelectedItem is not ComboBoxItem { Tag: string encoding }) return;
-        if (_player.IsInitialized && !RunPlayer(() => _player.SetSubtitleEncoding(encoding))) return;
-        _preferences.Value.SubtitleDiscovery = _preferences.Value.SubtitleDiscovery with { TextEncoding = encoding };
-        foreach (var track in _snapshot?.SubtitleTracks.Where(t => t.IsExternal) ?? [])
-            RunPlayer(() => _player.ReloadSubtitle(track.Id));
-        _ = SaveInBackgroundAsync();
-        StatusText.Text = "已更新字幕编码";
-    }
-
-    private void Rescan_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_mediaLoaded || _ended) { StatusText.Text = "请先打开一个视频。"; return; }
-        if (_currentPath is null) return;
-        _rescanRequested = true;
-        StatusText.Text = "正在重新扫描字幕目录…";
-        RunPlayer(() => _subtitleWatcher.Watch(_currentPath, _preferences.Value.SubtitleDiscovery, immediate: true));
-    }
-
     private void VideoSettings_Click(object sender, RoutedEventArgs e)
     {
         var original = _preferences.Value.VideoSettings.Normalize();
@@ -286,13 +267,6 @@ public partial class MainWindow : Window
         _videoSettingsDialog?.SetEnhancementStatus(view.Enhancement);
     }
 
-    private void SetDelay(double seconds)
-    {
-        _subtitleDelay = Math.Clamp(Math.Round(seconds, 1), -600, 600);
-        if (_player.IsInitialized) RunPlayer(() => _player.SetSubtitleDelay(_subtitleDelay));
-        SubtitleDelayText.Text = $"{_subtitleDelay:+0.0;-0.0;0.0} 秒";
-        if (_currentPath is not null) GetBookmark().SubtitleDelay = _subtitleDelay;
-    }
     private void DelayEarlier_Click(object sender, RoutedEventArgs e) => SetDelay(_subtitleDelay - 0.1);
     private void DelayLater_Click(object sender, RoutedEventArgs e) => SetDelay(_subtitleDelay + 0.1);
     private void DelayReset_Click(object sender, RoutedEventArgs e) => SetDelay(0);
@@ -347,7 +321,7 @@ public partial class MainWindow : Window
         QueueProgressSave();
         MarkQueuePlaying();
         PlayButton.Content = "▶";
-        if (!_mediaOpen.IsPending && _folderQueueScan is null) _ = NavigateQueueAsync(1, automatic: true);
+        _ = NavigateQueueAsync(1, automatic: true);
     }
 
     private void UpdateVolumeLabel(double volume)
@@ -716,7 +690,7 @@ public partial class MainWindow : Window
         _closing = true;
         _subtitleOpen.CancelPending();
         CancelPendingFolderQueueScan();
-        _queueAvailability?.Cancel();
+        QueueController.CancelAvailability();
         _saveTimer.Stop();
         _performanceTimer.Stop();
         _fullscreenUiTimer.Stop();

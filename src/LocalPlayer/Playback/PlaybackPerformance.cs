@@ -13,15 +13,15 @@ public sealed partial class MpvPlayer
         lock (_gate)
         {
             if (!_initialized || _disposed || _currentSession is not { } session ||
-                session.Generation != _loadedGeneration || session.PlaylistEntryId != _eventEntryId ||
-                ReadPlayingEntryId() != session.PlaylistEntryId) return null;
+                !_sessions.IsLoaded || !_sessions.IsPresent ||
+                _engine.ReadPlayingEntryId() != session.PlaylistEntryId) return null;
             var sample = new PlaybackPerformance(session, ReadString("hwdec-current") ?? "no", _videoSettings.QualityPreset,
                 ReadNumber("container-fps"), ReadNumber("estimated-vf-fps"),
                 (long)ReadNumber("frame-drop-count", -1), (long)ReadNumber("decoder-frame-drop-count", -1),
                 ReadNumber("time-pos", -1), ReadNumber("speed", 1),
                 ReadString("pause") == "yes" || ReadString("seeking") == "yes" || ReadString("paused-for-cache") == "yes",
                 Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
-            return ReadPlayingEntryId() == session.PlaylistEntryId ? sample : null;
+            return _engine.ReadPlayingEntryId() == session.PlaylistEntryId ? sample : null;
         }
     }
 }

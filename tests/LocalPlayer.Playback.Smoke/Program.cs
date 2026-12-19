@@ -426,6 +426,8 @@ internal static partial class Program
             await VerifyAudioLayoutChangesAsync(directory, h264Video);
             await VerifyEnhancementsAsync(directory, video, h264Video);
             await VerifyPlayerLifecycleAsync(video);
+            await VerifyMediaControllersAsync();
+            await VerifyEngineBoundariesAsync(video);
             await VerifyThumbnailLifetimeAsync(video, h264Video);
         }
         catch (Exception ex)
@@ -1078,15 +1080,19 @@ internal static partial class Program
 
     private static string? ReadProperty(MpvPlayer player, string property)
     {
-        // Inspection stays in this test assembly; the product API does not expose
-        // arbitrary native commands/options to UI code.
-        var gate = typeof(MpvPlayer).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(player)!;
-        lock (gate)
-            return (string?)typeof(MpvPlayer).GetMethod("ReadString", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(player, [property]);
+        lock (player.Engine.Gate)
+        {
+            player.Engine.EnsureInitialized();
+            return player.Engine.ReadString(property);
+        }
     }
 
-    private static void InvokePlayerCommand(MpvPlayer player, params string[] arguments) =>
-        typeof(MpvPlayer).GetMethod("RunCommand", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(player, [arguments]);
+    private static void InvokePlayerCommand(MpvPlayer player, params string[] arguments)
+    {
+        lock (player.Engine.Gate)
+        {
+            player.Engine.EnsureInitialized();
+            player.Engine.CommandCore(arguments);
+        }
+    }
 }

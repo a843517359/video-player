@@ -10,22 +10,26 @@ namespace LocalPlayer;
 
 public partial class MainWindow
 {
-    private readonly SubtitleController _subtitles = new();
-    private SubtitleScan? _appliedScan;
-    private bool _rescanRequested;
-    private bool _subtitleStartupFinished;
-    private long _manualRequest;
+    private readonly SubtitleController _subtitles;
     private double _secondaryDelay;
     private ActiveSubtitlePresentation? _activeSecondary;
-    private SubtitleStyleSettings? _previewSecondaryStyle;
+
+    private bool CanApplySubtitles(PlaybackSession session) =>
+        !_closing && _mediaLoaded && !_ended && IsActiveSession(session);
+
+    private SubtitleController CreateSubtitleController()
+    {
+        var controller = new SubtitleController(_player, _preferences.Value, GetBookmark, CanApplySubtitles,
+            () => _subtitleWatcher.LatestScan, message => Log(message, Infrastructure.LogLevel.Warning));
+        controller.SelectionChanged += RefreshSubtitleSelection;
+        controller.ScanCompleted += ShowSubtitleScanResult;
+        return controller;
+    }
 
     private void ResetSubtitleSession()
     {
         _subtitleOpen.CancelPending();
         _subtitles.Reset();
-        _manualRequest++;
-        _appliedScan = null;
-        _rescanRequested = _subtitleStartupFinished = false;
         var updating = _updatingControls;
         _updatingControls = true;
         try
@@ -59,79 +63,52 @@ public partial class MainWindow
 
     private async void LoadManualSubtitle(string path)
     {
-        if (!_mediaLoaded || _ended || _session is not { } session) return;
-        var request = ++_manualRequest;
-        var probe = await SubtitleController.ProbeAsync(path);
-        if (_closing || !_mediaLoaded || _ended || !IsActiveSession(session) || request != _manualRequest) return;
-        if (probe is not { } file)
+        if (_session is not { } session) return;
+        try
         {
-            StatusText.Text = "字幕不可读或尚未写入完成。VobSub 需要同名 IDX 和 SUB 文件。";
-            return;
+            if (await _subtitles.LoadManualAsync(session, path) is not { } selected) return;
+            ShowTrackSelection(selected, secondary: false);
+            SubtitleStatus.Text = "已选择：" + Path.GetFileName(selected.ExternalPath);
         }
-        RunPlayer(() =>
-        {
-            var track = SubtitleController.External(_player.GetSubtitleTracks(), file.Path);
-            _subtitles.Load(_player, file, track, auto: false);
-            var selected = SubtitleController.External(_player.GetSubtitleTracks(), file.Path)
-                ?? throw new IOException("播放器无法读取该字幕轨道。");
-            ChoosePrimary(selected);
-            SubtitleStatus.Text = "已选择：" + Path.GetFileName(file.Path);
-        });
+        catch (Exception error) { ShowSubtitleError(session, error); }
     }
 
-    // The first-frame deadline also covers probing a remembered subtitle on a
-    // slow disk. A later result is still useful as long as the session matches.
     private async void StartWithSubtitles(PlaybackSession session)
     {
-        if (_subtitleWatcher.LatestScan is { } ready) ApplySubtitleScan(ready);
-        if (_subtitleStartupFinished) return;
-        await Task.Delay(200);
-        if (_closing || !_mediaLoaded || _ended || !IsActiveSession(session) || _subtitleStartupFinished) return;
-        if (_subtitleWatcher.LatestScan is { } delayed) ApplySubtitleScan(delayed);
-        if (_subtitleStartupFinished) return;
-        var candidates = _appliedScan?.Entries.Select(entry => entry.Candidate).ToArray() ?? [];
-        RunPlayer(() => SelectAvailableSubtitles(candidates));
-        FinishSubtitleStartup(session);
-    }
-
-    private void FinishSubtitleStartup(PlaybackSession session)
-    {
-        if (_subtitleStartupFinished) return;
-        _subtitleStartupFinished = true;
-        RunPlayer(() => _player.FinishSubtitleStartup(session));
+        try { await _subtitles.StartAsync(session); }
+        catch (Exception error) { ShowSubtitleError(session, error); }
     }
 
     private async void ApplySubtitleScan(SubtitleScan scan)
     {
-        if (_session is not { } session || ReferenceEquals(scan, _appliedScan)) return;
-        bool Current() => !_closing && _mediaLoaded && !_ended && IsActiveSession(session) &&
-            SamePath(scan.VideoPath, _currentPath) && ReferenceEquals(scan, _subtitleWatcher.LatestScan);
-        if (!Current()) return;
-        _appliedScan = scan;
-        try
-        {
-            var result = await _subtitles.ApplyScanAsync(_player, scan, GetBookmark, Current,
-                message => Log(message, Infrastructure.LogLevel.Warning));
-            if (result is null || !Current()) return;
-            var selection = SelectAvailableSubtitles(result.Candidates);
-            ShowSubtitleScanResult(result, selection);
-        }
-        catch (Exception ex)
-        {
-            if (Current()) StatusText.Text = "字幕加载失败：" + ex.Message;
-            Log(ex.ToString());
-        }
-        finally
-        {
-            if (Current())
-            {
-                _rescanRequested = false;
-                FinishSubtitleStartup(session);
-            }
-        }
+        if (_session is not { } session) return;
+        try { await _subtitles.ApplyScanAsync(session, scan); }
+        catch (Exception error) { ShowSubtitleError(session, error); }
     }
 
-    private void ShowSubtitleScanResult(SubtitleLoadSummary result, SubtitleSelection selection)
+    private void ShowSubtitleError(PlaybackSession session, Exception error)
+    {
+        if (CanApplySubtitles(session)) StatusText.Text = "字幕加载失败：" + error.Message;
+        Log(error.ToString());
+    }
+
+    private void EncodingPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _updatingControls || EncodingPicker.SelectedItem is not ComboBoxItem { Tag: string encoding }) return;
+        var selected = _preferences.Value.SubtitleDiscovery with { TextEncoding = encoding };
+        if (!RunPlayer(() => _subtitles.SetDiscovery(selected, _ended ? null : _snapshot))) return;
+        _ = SaveInBackgroundAsync();
+        StatusText.Text = "已更新字幕编码";
+    }
+
+    private void Rescan_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_mediaLoaded || _ended || _currentPath is not { } path) { StatusText.Text = "请先打开一个视频。"; return; }
+        StatusText.Text = "正在重新扫描字幕目录…";
+        RunPlayer(() => _subtitles.Rescan(_subtitleWatcher, path));
+    }
+
+    private void ShowSubtitleScanResult(SubtitleLoadSummary result, SubtitleSelection selection, bool requested)
     {
         var (candidates, added, refreshed, pending, failed) = result;
         var summary = candidates.Length == 0 ? "未找到同名外置字幕" : $"找到 {candidates.Length} 个同名字幕";
@@ -140,7 +117,7 @@ public partial class MainWindow
         if (selection.PrimaryMissing) summary += selection.Primary > 0 ? " · 原主字幕不可用，已自动切换" : " · 原主字幕不可用";
         if (selection.SecondaryMissing) summary += " · 第二字幕暂不可用";
         SubtitleStatus.Text = summary;
-        if (_rescanRequested)
+        if (requested)
         {
             var status = added + refreshed == 0 ? "扫描完成" : $"扫描完成 · 新增 {added} 个，更新 {refreshed} 个";
             StatusText.Text = status + " · " + summary;
@@ -149,25 +126,10 @@ public partial class MainWindow
             StatusText.Text = summary;
     }
 
-    private SubtitleSelection SelectAvailableSubtitles(IReadOnlyList<SubtitleCandidate> candidates)
-    {
-        var bookmark = GetBookmark();
-        var choice = SubtitleTrackPolicy.Choose(_player.GetSubtitleTracks(), candidates, _preferences.Value.SubtitleDiscovery,
-            bookmark.SubtitlesOff, bookmark.SubtitlePath, bookmark.EmbeddedSubtitleId,
-            bookmark.SecondarySubtitlePath, bookmark.SecondaryEmbeddedSubtitleId);
-        _player.SelectSubtitlePair(choice.Primary, choice.Secondary);
-        RefreshSubtitleSelection();
-        return choice;
-    }
-
     private void RestoreAutoSubtitles_Click(object sender, RoutedEventArgs e)
     {
         if (!_mediaLoaded || _ended) { StatusText.Text = "请先打开视频。"; return; }
-        _manualRequest++;
-        var bookmark = GetBookmark();
-        bookmark.SubtitlesOff = false;
-        bookmark.SubtitlePath = null;
-        bookmark.EmbeddedSubtitleId = null;
+        _subtitles.RestoreAuto();
         Rescan_Click(sender, e);
         ShowOsd("主字幕 · 已恢复自动选择");
     }
@@ -208,53 +170,31 @@ public partial class MainWindow
         SelectPrimarySubtitle(ids[(index + 1) % ids.Count]);
     }
 
-    private void SelectPrimarySubtitle(long id)
-    {
-        if (!_mediaLoaded || _ended || _snapshot is not { } snapshot) return;
-        var track = snapshot.SubtitleTracks.FirstOrDefault(t => t.Id == id);
-        if (id > 0 && track is null) return;
-        RunPlayer(() => ChoosePrimary(track));
-    }
-
-    private void ChoosePrimary(SubtitleTrack? track)
-    {
-        _manualRequest++;
-        _player.ChangeSubtitleTrack(track?.Id ?? -1, secondary: false, out var promoted);
-        var bookmark = GetBookmark();
-        if (promoted)
-        {
-            bookmark.SecondaryEmbeddedSubtitleId = null;
-            bookmark.SecondarySubtitlePath = null;
-        }
-        bookmark.SubtitlesOff = track is null;
-        bookmark.SubtitlePath = track?.IsExternal == true ? track.ExternalPath : null;
-        bookmark.EmbeddedSubtitleId = track?.IsExternal == false ? track.Id : null;
-        RefreshSubtitleSelection();
-        StatusText.Text = "主字幕选择已记住";
-        ShowOsd(track is null ? "主字幕已关闭" : "主字幕 · " + track.Title);
-    }
-
     private void SecondaryPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_ready || _updatingControls || SecondarySubtitlePicker.SelectedItem is not SubtitleChoice choice) return;
         SelectSecondSubtitle(choice.Id);
     }
 
-    private void SelectSecondSubtitle(long id)
+    private void SelectPrimarySubtitle(long id) => SelectSubtitle(id, secondary: false);
+    private void SelectSecondSubtitle(long id) => SelectSubtitle(id, secondary: true);
+
+    private void SelectSubtitle(long id, bool secondary)
     {
         if (!_mediaLoaded || _ended || _snapshot is not { } snapshot) return;
         var track = snapshot.SubtitleTracks.FirstOrDefault(t => t.Id == id);
         if (id > 0 && track is null) return;
         RunPlayer(() =>
         {
-            if (!_player.ChangeSubtitleTrack(id, secondary: true, out _)) return;
-            var bookmark = GetBookmark();
-            bookmark.SecondarySubtitlePath = track?.IsExternal == true ? track.ExternalPath : null;
-            bookmark.SecondaryEmbeddedSubtitleId = track?.IsExternal == false ? track.Id : null;
-            RefreshSubtitleSelection();
-            StatusText.Text = id < 0 ? "已关闭第二字幕" : "第二字幕选择已记住";
-            ShowOsd(track is null ? "第二字幕已关闭" : "第二字幕 · " + track.Title);
+            if (_subtitles.Select(track, secondary)) ShowTrackSelection(track, secondary);
         });
+    }
+
+    private void ShowTrackSelection(SubtitleTrack? track, bool secondary)
+    {
+        string label = secondary ? "第二字幕" : "主字幕";
+        StatusText.Text = track is null ? "已关闭" + label : label + "选择已记住";
+        ShowOsd(track is null ? label + "已关闭" : label + " · " + track.Title);
     }
 
     private void UpdateActiveSubtitleDisplay()
@@ -305,50 +245,29 @@ public partial class MainWindow
         var prefs = _preferences.Value;
         var original = secondary ? prefs.SecondarySubtitleStyle ?? SubtitleStyleWindow.SecondaryDefault : prefs.SubtitleStyle;
         var dialog = new SubtitleStyleWindow(original.Normalize(), secondary) { Owner = this };
-        dialog.PreviewChanged += style =>
-        {
-            if (secondary)
-            {
-                _previewSecondaryStyle = style.Normalize();
-                RunPlayer(() => _player.ApplySecondaryStyle(_previewSecondaryStyle));
-            }
-            else
-            {
-                _previewSubtitleStyle = style.Normalize();
-                RunPlayer(() => _player.ApplySubtitleStyle(_previewSubtitleStyle));
-            }
-        };
+        dialog.PreviewChanged += style => RunPlayer(() => _subtitles.PreviewStyle(secondary, style));
         try
         {
             if (dialog.ShowDialog() == true)
             {
-                if (secondary) prefs.SecondarySubtitleStyle = dialog.RestoreNative ? null : dialog.Settings.Normalize();
-                else prefs.SubtitleStyle = dialog.Settings.Normalize();
+                _subtitles.SaveStyle(secondary, dialog.Settings, dialog.RestoreNative);
                 StatusText.Text = "字幕样式已应用，将用于后续视频";
                 _ = SaveInBackgroundAsync();
             }
         }
-        finally
-        {
-            if (secondary)
-            {
-                _previewSecondaryStyle = null;
-                RunPlayer(() => _player.ApplySecondaryStyle(prefs.SecondarySubtitleStyle));
-            }
-            else
-            {
-                _previewSubtitleStyle = null;
-                RunPlayer(() => _player.ApplySubtitleStyle(prefs.SubtitleStyle));
-            }
-        }
+        finally { RunPlayer(() => _subtitles.PreviewStyle(secondary, null)); }
+    }
+
+    private void SetDelay(double seconds)
+    {
+        if (RunPlayer(() => _subtitleDelay = _subtitles.SetDelay(false, seconds, _currentPath is null ? null : GetBookmark())))
+            SubtitleDelayText.Text = $"{_subtitleDelay:+0.0;-0.0;0.0} 秒";
     }
 
     private void SetSecondaryDelay(double seconds)
     {
-        _secondaryDelay = Math.Clamp(Math.Round(seconds, 1), -600, 600);
-        if (_player.IsInitialized) RunPlayer(() => _player.SetSecondarySubtitleDelay(_secondaryDelay));
-        SecondaryDelayText.Text = $"{_secondaryDelay:+0.0;-0.0;0.0} 秒";
-        if (_currentPath is not null) GetBookmark().SecondarySubtitleDelay = _secondaryDelay;
+        if (RunPlayer(() => _secondaryDelay = _subtitles.SetDelay(true, seconds, _currentPath is null ? null : GetBookmark())))
+            SecondaryDelayText.Text = $"{_secondaryDelay:+0.0;-0.0;0.0} 秒";
     }
 
     private void SecondaryEarlier_Click(object sender, RoutedEventArgs e) => SetSecondaryDelay(_secondaryDelay - 0.1);

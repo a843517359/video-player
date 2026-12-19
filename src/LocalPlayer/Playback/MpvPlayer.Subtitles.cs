@@ -3,7 +3,7 @@ using LocalPlayer.Subtitles;
 
 namespace LocalPlayer.Playback;
 
-public sealed partial class MpvPlayer
+public sealed partial class MpvPlayer : ISubtitlePlayback
 {
     private bool _waitingForSubtitles;
     private long _subtitleRevision;
@@ -13,7 +13,22 @@ public sealed partial class MpvPlayer
     private bool _usingSecondaryOverlay;
     private const string SecondaryOverlayId = "2197";
 
-    internal void FinishSubtitleStartup(PlaybackSession session)
+    void ISubtitlePlayback.AddSubtitleTrack(string path) => AddExistingSubtitle(path, select: false);
+    void ISubtitlePlayback.SelectSubtitlePair(long primary, long secondary) => SelectSubtitlePair(primary, secondary);
+
+    void ISubtitlePlayback.SetDelay(bool secondary, double seconds)
+    {
+        if (secondary) SetSecondarySubtitleDelay(seconds);
+        else SetSubtitleDelay(seconds);
+    }
+
+    void ISubtitlePlayback.ApplyStyle(bool secondary, SubtitleStyleSettings? style)
+    {
+        if (secondary) ApplySecondaryStyle(style);
+        else ApplySubtitleStyle(style ?? throw new ArgumentNullException(nameof(style)));
+    }
+
+    void ISubtitlePlayback.FinishSubtitleStartup(PlaybackSession session)
     {
         lock (_gate)
         {
@@ -21,7 +36,7 @@ public sealed partial class MpvPlayer
         }
     }
 
-    internal IReadOnlyList<SubtitleTrack> GetSubtitleTracks()
+    IReadOnlyList<SubtitleTrack> ISubtitlePlayback.GetSubtitleTracks()
     {
         lock (_gate)
         {
@@ -33,7 +48,7 @@ public sealed partial class MpvPlayer
 
     // Read the other track inside the same lock as the change. A periodic
     // playback snapshot can predate one or more user actions.
-    internal bool ChangeSubtitleTrack(long id, bool secondary, out bool promoted)
+    bool ISubtitlePlayback.ChangeSubtitleTrack(long id, bool secondary, out bool promoted)
     {
         lock (_gate)
         {
@@ -62,7 +77,7 @@ public sealed partial class MpvPlayer
         }
     }
 
-    internal void SelectSubtitlePair(long primary, long secondary)
+    private void SelectSubtitlePair(long primary, long secondary)
     {
         lock (_gate)
         {
@@ -100,8 +115,8 @@ public sealed partial class MpvPlayer
     {
         _secondaryTextObserver = observer++;
         _overlaySizeObserver = observer++;
-        Check(_native!.ObserveProperty(_handle, _secondaryTextObserver, "secondary-sub-text", 0), "监听第二字幕");
-        Check(_native.ObserveProperty(_handle, _overlaySizeObserver, "osd-dimensions", 0), "监听画面尺寸");
+        _engine.ObserveProperty(_secondaryTextObserver, "secondary-sub-text", 0, "监听第二字幕");
+        _engine.ObserveProperty(_overlaySizeObserver, "osd-dimensions", 0, "监听画面尺寸");
     }
 
     private void UpdateSecondaryRendering()

@@ -5,7 +5,7 @@ namespace LocalPlayer.Controls;
 
 public sealed class NativeVideoHost : HwndHost
 {
-    private VideoDropTarget? _dropTarget;
+    internal IOleDropTarget? RegisteredDropTarget { get; private set; }
     public event Action<string[]>? FilesDropped;
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
@@ -17,17 +17,17 @@ public sealed class NativeVideoHost : HwndHost
         // directly over both the rendered frame and its letterbox area.
         var target = new VideoDropTarget(paths => FilesDropped?.Invoke(paths));
         var result = RegisterDragDrop(handle, target);
-        if (result == 0) _dropTarget = target;
+        if (result == 0) RegisteredDropTarget = target;
         else System.Diagnostics.Trace.TraceWarning($"Video host drag-and-drop registration failed (0x{result:X8}).");
         return new HandleRef(this, handle);
     }
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
-        if (_dropTarget is not null)
+        if (RegisteredDropTarget is not null)
         {
             RevokeDragDrop(hwnd.Handle);
-            _dropTarget = null;
+            RegisteredDropTarget = null;
         }
         DestroyWindow(hwnd.Handle);
     }

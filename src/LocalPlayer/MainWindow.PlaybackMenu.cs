@@ -242,7 +242,7 @@ public partial class MainWindow
     private void ToggleAlwaysOnTop()
     {
         if (_fullscreen) SetFullscreen(false);
-        Topmost = WindowOptions.AlwaysOnTop = !WindowOptions.AlwaysOnTop;
+        Topmost = WindowModes.ToggleTopmost();
         _ = SaveInBackgroundAsync();
     }
 
@@ -250,8 +250,7 @@ public partial class MainWindow
     {
         if (order != _preferences.Value.PlaybackOrder)
         {
-            CancelQueueNavigation();
-            _navigator.Reset(_mediaLoaded ? _currentPath : null);
+            QueueController.ResetNavigation(_mediaLoaded ? _currentPath : null);
         }
         _preferences.Value.PlaybackOrder = order;
         if (_mediaLoaded) RunPlayer(() => _player.SetLoopFile(order == PlaybackOrder.RepeatOne));

@@ -10,14 +10,14 @@
     <RootNamespace>LocalPlayer</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\LocalPlayer.ico</ApplicationIcon>
-    <Version>0.6.0</Version>
+    <Version>0.6.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="LocalPlayer.Fullscreen.Tests" />
     <Resource Include="$(ApplicationIcon)" />
     <Content Include="Shaders/LocalPlayer-Sharpen.glsl" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../runtimes/win-x64/native/**/*" Link="runtimes/win-x64/native/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="../../docs/GPU实时超分调研.md" Link="docs/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../docs/GPU实时超分调研.md;../../docs/0.6.1-播放内核.md" Link="docs/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../docs/images/*-055.png;../../docs/images/quality-056.png" Exclude="../../docs/images/quality-055.png"
              Link="docs/images/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

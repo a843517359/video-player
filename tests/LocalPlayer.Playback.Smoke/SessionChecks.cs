@@ -123,7 +123,7 @@ internal static partial class Program
         await Check("steady playback avoids track JSON reads while subtitle changes remain observable", async () =>
         {
             using var player = CreateDeferredPlayer();
-            var native = (MpvNative)typeof(MpvPlayer).GetField("_native", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(player)!;
+            var native = NativeOf(player);
             var reads = 0;
             var original = native.GetPropertyString;
             MpvNative.GetPropertyStringDelegate counted = (handle, property) =>
@@ -200,44 +200,28 @@ internal static partial class Program
         ReadProperty(player, "af-metadata/smoke-level/lavfi.astats.Overall.Peak_level"), NumberStyles.Float,
         CultureInfo.InvariantCulture, out var level) && double.IsFinite(level) && level > -50;
 
-    // Queue actual native events before starting the unmodified application
-    // EventLoop. This deterministically exercises a delayed consumer without
-    // blocking a production callback, sending desktop input, or creating a UI.
+    // Exercise the production engine and subscriptions. Delay just the consumer
+    // so real native events can accumulate deterministically in the mpv queue.
     private static MpvPlayer CreateDeferredPlayer(string audioDriver = "null")
     {
-        var native = MpvNative.Load(); var handle = native.Create();
+        var player = new MpvPlayer();
         try
         {
-            Require(handle != IntPtr.Zero, "Could not create the session test player.");
-            foreach (var option in new[] { ("config", "no"), ("load-scripts", "no"), ("terminal", "no"),
-                ("idle", "yes"), ("vo", "null"), ("ao", audioDriver), ("volume", "0"), ("sub-auto", "no") })
-                Require(native.SetOptionString(handle, option.Item1, option.Item2) >= 0, "Headless option failed: " + option.Item1);
-            Require(native.Initialize(handle) >= 0, "Headless player initialization failed.");
-            Require(native.ObserveProperty(handle, 2, "time-pos", 0) >= 0 &&
-                native.ObserveProperty(handle, 7, "track-list", 0) >= 0 &&
-                native.ObserveProperty(handle, 8, "sid", 0) >= 0 &&
-                native.ObserveProperty(handle, 9, "secondary-sid", 0) >= 0, "Headless property observation failed.");
-            var player = new MpvPlayer();
-            SetPlayerField(player, "_native", native); SetPlayerField(player, "_handle", handle); SetPlayerField(player, "_initialized", true);
-            SetPlayerField(player, "_trackListObserver", 7UL);
+            player.Engine.Initialize(() =>
+            {
+                foreach (var option in new[] { ("config", "no"), ("load-scripts", "no"), ("terminal", "no"),
+                    ("idle", "yes"), ("vo", "null"), ("ao", audioDriver), ("volume", "0"), ("sub-auto", "no") })
+                    player.Engine.SetOption(option.Item1, option.Item2);
+            }, player.ObservePlaybackProperties);
             return player;
         }
-        catch { if (handle != IntPtr.Zero) native.TerminateDestroy(handle); native.Dispose(); throw; }
+        catch { player.Dispose(); throw; }
     }
 
-    private static void StartDeferredEvents(MpvPlayer player)
-    {
-        var method = typeof(MpvPlayer).GetMethod("EventLoop", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var thread = new Thread(() => method.Invoke(player, null)) { IsBackground = true, Name = "LocalPlayer deferred session smoke" };
-        SetPlayerField(player, "_eventThread", thread); thread.Start();
-    }
-
-    private static void SetPlayerField(MpvPlayer player, string name, object value) =>
-        typeof(MpvPlayer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(player, value);
+    private static void StartDeferredEvents(MpvPlayer player) => player.StartEvents();
 
     private static long PlayingEntryId(MpvPlayer player)
     {
-        var gate = typeof(MpvPlayer).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(player)!;
-        lock (gate) return (long)typeof(MpvPlayer).GetMethod("ReadPlayingEntryId", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(player, null)!;
+        lock (player.Engine.Gate) return player.Engine.ReadPlayingEntryId();
     }
 }

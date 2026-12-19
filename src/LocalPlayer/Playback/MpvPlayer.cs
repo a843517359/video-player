@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -26,14 +25,13 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         "open", "open-folder", "stop", "close", "previous", "next", "jump", "volume-up", "volume-down",
         "speed-down", "speed-normal", "speed-up", "next-subtitle", "add-subtitle", "screenshot", "queue", "info", "video-menu", "video-click"
     };
-    private readonly object _gate = new();
     private readonly ConcurrentQueue<PlaybackFailure> _errors = new();
-    private MpvNative? _native;
-    private IntPtr _handle;
-    private Thread? _eventThread;
-    private volatile bool _stopRequested;
-    private bool _initialized;
-    private bool _disposed;
+    private readonly MpvEngine _engine;
+    private readonly PlaybackEventDispatcher _events;
+    internal MpvEngine Engine => _engine;
+    private object _gate => _engine.Gate;
+    private bool _initialized => _engine.Initialized;
+    private bool _disposed => _engine.Disposed;
     private string? _trackJson;
     private bool _subtitleTracksDirty = true;
     private ulong _trackListObserver;
@@ -41,6 +39,35 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     private SubtitleStyleSettings _subtitleStyle = new();
     private VideoPlaybackSettings _videoSettings = new();
     private HardwareCodecList _hardwareCodecs = new(null);
+
+    public MpvPlayer()
+    {
+        _engine = new(ResetEngineState);
+        _audio = new(_engine, _errors.Enqueue);
+        _enhancement = new(_engine, _errors.Enqueue);
+        _events = new(_engine)
+        {
+            StartFile = ProcessStartFile,
+            FileLoaded = ProcessFileLoaded,
+            EndFile = ProcessEndFile,
+            RendererLog = ProcessRendererLog,
+            ClientMessage = ProcessClientMessage,
+            PropertyChanged = ProcessPropertyChange,
+            AudioChanged = RefreshAudioChannelFilter,
+            Overflow = BeginOverflowRecovery,
+            Recover = TryRecoverOverflow,
+            NeedsRefresh = () => _enhancement.NeedsRefresh,
+            Sample = PublishSnapshot,
+            DrainErrors = () => { while (_errors.TryDequeue(out var failure)) PublishFailure(failure); },
+            FatalError = PublishFailure
+        };
+    }
+
+    internal event Action<string> Diagnostic
+    {
+        add => _events.Diagnostic += value;
+        remove => _events.Diagnostic -= value;
+    }
 
     public event Action<PlayerSnapshot>? SnapshotChanged;
     public event Action? FileLoaded;
@@ -68,90 +95,75 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         if (windowHandle == IntPtr.Zero)
             throw new ArgumentException("需要有效的视频窗口句柄。", nameof(windowHandle));
 
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_initialized)
-                return;
-
-            _native = MpvNative.Load();
-            try
-            {
-                _handle = _native.Create();
-                if (_handle == IntPtr.Zero)
-                    throw new InvalidOperationException("创建 libmpv 播放实例失败。");
-
-                SetOption("config", "no");
-                SetOption("load-scripts", "no");
-                SetOptionalOption("ytdl", "no");
-                SetOption("terminal", "no");
-                ObserveRenderer();
-                SetOption("idle", "yes");
-                SetOptionalOption("osc", "no");
-                SetOptionalOption("osd-font", "Microsoft YaHei UI");
-                SetOptionalOption("osd-font-size", "28");
-                SetOptionalOption("osd-margin-x", "22");
-                SetOptionalOption("osd-margin-y", "22");
-                SetOption("input-default-bindings", "no");
-                SetOption("input-builtin-bindings", "no");
-                SetOption("input-vo-keyboard", "yes");
-                // Limit held keys at their source so exact seeks do not queue behind a slow decoder.
-                SetOption("input-ar-delay", KeyboardRepeatDelayMs.ToString(CultureInfo.InvariantCulture));
-                SetOption("input-ar-rate", KeyboardRepeatRate.ToString(CultureInfo.InvariantCulture));
-                SetOption("input-media-keys", "no");
-                SetOption("input-builtin-drag-and-drop", "no");
-                SetOption("drag-and-drop", "auto");
-                SetOption("wid", windowHandle.ToInt64().ToString(CultureInfo.InvariantCulture));
-                SetOption("vo", "gpu-next,gpu");
-                SetOption("gpu-api", "d3d11");
-                SetOption("hwdec", _videoSettings.DecoderMode);
-                SetOption("hwdec-software-fallback", "yes");
-                SetOption("sub-auto", "no");
-                SetOption("resume-playback", "no");
-                SetOption("sub-codepage", "auto");
-                SetOption("volume-max", "130");
-                SetOption("screenshot-format", "png");
-                Check(_native.Initialize(_handle), "初始化播放内核");
-                _hardwareCodecs = new(ReadString("options/hwdec-codecs"));
-                ApplySubtitleStyleCore(_subtitleStyle);
-                ApplyVideoRenderOptions(_videoSettings.QualityPreset);
-                ApplyCachedAudioSettings();
-                ConfigureApplicationInput();
-
-                // MPV_FORMAT_NONE (0): notifications only. Read a coherent snapshot
-                // after draining/coalescing notifications, at most five times/second.
-                ulong observer = 1;
-                foreach (var property in new[]
-                {
-                    "pause", "time-pos", "duration", "volume", "speed",
-                    "hwdec-current", "video-format", "track-list", "sid", "secondary-sid", "idle-active",
-                    "aid", "current-tracks/audio/audio-channels"
-                })
-                {
-                    if (property == "track-list") _trackListObserver = observer;
-                    Check(_native.ObserveProperty(_handle, observer++, property, 0), "监听播放状态");
-                }
-                ObserveSecondaryText(ref observer);
-                Check(_native.ObserveProperty(_handle, DroppedFilesObserver, "dropped-files", 1), "监听文件拖放");
-
-                _stopRequested = false;
-                _initialized = true;
-                _eventThread = new Thread(EventLoop)
-                {
-                    IsBackground = true,
-                    Name = "LocalPlayer libmpv events"
-                };
-                _eventThread.Start();
-            }
-            catch
-            {
-                _initialized = false;
-                _eventThread = null;
-                ReleaseNative();
-                throw;
-            }
-        }
+        _engine.Initialize(() => ConfigureOptions(windowHandle), ConfigurePlayback, _events.Run);
     }
+
+    private void ConfigureOptions(IntPtr windowHandle)
+    {
+        _engine.SetOption("config", "no");
+        _engine.SetOption("load-scripts", "no");
+        _engine.SetOptionalOption("ytdl", "no");
+        _engine.SetOption("terminal", "no");
+        ObserveRenderer();
+        _engine.SetOption("idle", "yes");
+        _engine.SetOptionalOption("osc", "no");
+        _engine.SetOptionalOption("osd-font", "Microsoft YaHei UI");
+        _engine.SetOptionalOption("osd-font-size", "28");
+        _engine.SetOptionalOption("osd-margin-x", "22");
+        _engine.SetOptionalOption("osd-margin-y", "22");
+        _engine.SetOption("input-default-bindings", "no");
+        _engine.SetOption("input-builtin-bindings", "no");
+        _engine.SetOption("input-vo-keyboard", "yes");
+        // Limit held keys at their source so exact seeks do not queue behind a slow decoder.
+        _engine.SetOption("input-ar-delay", KeyboardRepeatDelayMs.ToString(CultureInfo.InvariantCulture));
+        _engine.SetOption("input-ar-rate", KeyboardRepeatRate.ToString(CultureInfo.InvariantCulture));
+        _engine.SetOption("input-media-keys", "no");
+        _engine.SetOption("input-builtin-drag-and-drop", "no");
+        _engine.SetOption("drag-and-drop", "auto");
+        _engine.SetOption("wid", windowHandle.ToInt64().ToString(CultureInfo.InvariantCulture));
+        _engine.SetOption("vo", "gpu-next,gpu");
+        _engine.SetOption("gpu-api", "d3d11");
+        _engine.SetOption("hwdec", _videoSettings.DecoderMode);
+        _engine.SetOption("hwdec-software-fallback", "yes");
+        _engine.SetOption("sub-auto", "no");
+        _engine.SetOption("resume-playback", "no");
+        _engine.SetOption("sub-codepage", "auto");
+        _engine.SetOption("volume-max", "130");
+        _engine.SetOption("screenshot-format", "png");
+    }
+
+    private void ConfigurePlayback()
+    {
+        _hardwareCodecs = new(ReadString("options/hwdec-codecs"));
+        ApplySubtitleStyleCore(_subtitleStyle);
+        ApplyVideoRenderOptions(_videoSettings.QualityPreset);
+        _audio.ApplyCachedSettings();
+        SetProperty("loop-file", _loopFile ? "inf" : "no");
+        ConfigureApplicationInput();
+
+        ObservePlaybackProperties();
+    }
+
+    internal void ObservePlaybackProperties()
+    {
+        // MPV_FORMAT_NONE (0): notifications only. Read a coherent snapshot
+        // after draining/coalescing notifications, at most five times/second.
+        ulong observer = 1;
+        foreach (var property in new[]
+        {
+            "pause", "time-pos", "duration", "volume", "speed",
+            "hwdec-current", "video-format", "track-list", "sid", "secondary-sid", "idle-active",
+            "aid", "current-tracks/audio/audio-channels"
+        })
+        {
+            if (property == "track-list") _trackListObserver = observer;
+            _engine.ObserveProperty(observer++, property, 0, "监听播放状态");
+        }
+        ObserveSecondaryText(ref observer);
+        _engine.ObserveProperty(DroppedFilesObserver, "dropped-files", 1, "监听文件拖放");
+    }
+
+    internal void StartEvents() => _engine.StartWorker(_events.Run);
 
     public PlaybackSession Open(string path, double startSeconds = 0, bool waitForSubtitles = false)
     {
@@ -177,11 +189,10 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             _trackJson = null;
             _subtitleTracksDirty = true;
             _subtitleTracks = Array.Empty<SubtitleTrack>();
-            var entryId = LoadFileWithEntryId(path);
+            var entryId = _engine.LoadFileWithEntryId(path);
             ResetFileEnhancement();
-            _currentSession = new PlaybackSession(checked(++_generation), entryId, path);
             ResetAudioOutputState();
-            return _currentSession;
+            return _sessions.Begin(entryId, path);
         }
     }
 
@@ -208,12 +219,6 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
     {
         EnsureFinite(seconds, nameof(seconds));
         RunCommand("seek", Number(Math.Max(0, seconds)), "absolute+exact");
-    }
-
-    public void SetVolume(double volume)
-    {
-        EnsureFinite(volume, nameof(volume));
-        ChangeProperty("volume", Number(Math.Clamp(volume, 0, 130)));
     }
 
     public void SetSpeed(double speed)
@@ -409,21 +414,18 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         }
     }
 
-    private void CommandCore(params string[] arguments)
-    {
-        using var args = new MpvCommandArguments(arguments);
-        Check(_native!.Command(_handle, args.Pointer), $"执行 {arguments[0]}");
-    }
-
-    private void SetOption(string name, string value) =>
-        Check(_native!.SetOptionString(_handle, name, value), $"设置 {name}");
+    private void CommandCore(params string[] arguments) => _engine.CommandCore(arguments);
+    private void SetProperty(string name, string value) => _engine.SetProperty(name, value);
+    private string? ReadString(string property) => _engine.ReadString(property);
+    private double ReadNumber(string property, double fallback = 0) => _engine.ReadNumber(property, fallback);
+    private void EnsureInitialized() => _engine.EnsureInitialized();
 
     private void ConfigureApplicationInput()
     {
         // The application owns the parent HWND and fullscreen state. Native
         // input only requests managed actions; no mpv fullscreen command runs.
         // https://mpv.io/manual/stable/#input-sections
-        var client = Marshal.PtrToStringUTF8(_native!.ClientName(_handle));
+        var client = _engine.ClientName;
         if (string.IsNullOrWhiteSpace(client) || client.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '_'))
             throw new InvalidOperationException("无法识别 libmpv 输入客户端。");
 
@@ -466,38 +468,8 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
             return;
         var action = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(message.Arguments, IntPtr.Size));
         if (action is not null && AllowedUserActions.Contains(action))
-            InvokeSubscriber(() => UserActionRequested?.Invoke(action));
+            _events.Notify(UserActionRequested, action);
     }
-
-    private void SetOptionalOption(string name, string value)
-    {
-        var result = _native!.SetOptionString(_handle, name, value);
-        // Builds without Lua omit these script options entirely.
-        if (result != -5) // MPV_ERROR_OPTION_NOT_FOUND
-            Check(result, $"设置 {name}");
-    }
-
-    private void SetProperty(string name, string value) =>
-        Check(_native!.SetPropertyString(_handle, name, value), $"设置 {name}");
-
-    private void Check(int result, string operation)
-    {
-        if (result < 0)
-            throw new InvalidOperationException($"{operation}失败：{_native!.DescribeError(result)}（{result}）");
-    }
-
-    private string? ReadString(string property)
-    {
-        var pointer = _native!.GetPropertyString(_handle, property);
-        if (pointer == IntPtr.Zero)
-            return null;
-        try { return Marshal.PtrToStringUTF8(pointer); }
-        finally { _native.Free(pointer); }
-    }
-
-    private double ReadNumber(string property, double fallback = 0) =>
-        double.TryParse(ReadString(property), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
-        && double.IsFinite(value) ? value : fallback;
 
     private PlayerSnapshot ReadSnapshot()
     {
@@ -582,120 +554,32 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? "" : "";
 
-    private void EventLoop()
+    private void ProcessPropertyChange(ulong observer, IntPtr data)
     {
-        var dirty = true;
-        var lastSnapshot = Stopwatch.GetTimestamp();
-        try
-        {
-            while (!_stopRequested)
-            {
-                // The handle remains alive until this loop's finally block.
-                var pointer = _native!.WaitEvent(_handle, 0.1);
-                var current = Marshal.PtrToStructure<MpvEvent>(pointer);
-                if (_stopRequested)
-                    break;
-
-                switch (current.EventId)
-                {
-                    case 1: // MPV_EVENT_SHUTDOWN
-                        return;
-                    case 2: // MPV_EVENT_LOG_MESSAGE
-                        ProcessRendererLog(current.Data);
-                        break;
-                    case 6: // MPV_EVENT_START_FILE
-                        ProcessStartFile(current.Data);
-                        dirty = true;
-                        break;
-                    case 7: // MPV_EVENT_END_FILE
-                        ProcessEndFile(current.Data);
-                        dirty = true;
-                        break;
-                    case 8: // MPV_EVENT_FILE_LOADED
-                        dirty = true;
-                        ProcessFileLoaded();
-                        break;
-                    case 16: // MPV_EVENT_CLIENT_MESSAGE
-                        ProcessClientMessage(current.Data);
-                        break;
-                    case 17: // MPV_EVENT_VIDEO_RECONFIG
-                        dirty = true;
-                        break;
-                    case 18: // MPV_EVENT_AUDIO_RECONFIG
-                        RefreshAudioChannelFilter();
-                        dirty = true;
-                        break;
-                    case 21: // MPV_EVENT_PLAYBACK_RESTART
-                    case 22: // MPV_EVENT_PROPERTY_CHANGE
-                        if (current.ReplyUserdata == DroppedFilesObserver) ProcessDropProperty(current.Data);
-                        if (current.ReplyUserdata == _trackListObserver)
-                            lock (_gate) _subtitleTracksDirty = true;
-                        if (current.ReplyUserdata == _secondaryTextObserver || current.ReplyUserdata == _overlaySizeObserver)
-                            lock (_gate) RefreshSecondaryOverlay();
-                        dirty = true;
-                        break;
-                    case 24: // MPV_EVENT_QUEUE_OVERFLOW: START/LOADED may have been dropped.
-                        BeginOverflowRecovery();
-                        dirty = true;
-                        break;
-                }
-
-                if (_recoverySession is not null && TryRecoverOverflow()) dirty = true;
-                var elapsed = Stopwatch.GetElapsedTime(lastSnapshot);
-                if (((dirty || _refreshEnhancement) && elapsed.TotalMilliseconds >= 200) || elapsed.TotalSeconds >= 1)
-                {
-                    PlayerSnapshot? snapshot = null;
-                    lock (_gate)
-                    {
-                        if (!_disposed && _initialized)
-                        {
-                            RefreshAudioChannelFilterCore();
-                            snapshot = ReadSessionSnapshot();
-                            if (snapshot is not null)
-                            {
-                                snapshot = snapshot with { Enhancement = UpdateEnhancement(snapshot) };
-                                CheckAudioOutput(snapshot);
-                            }
-                            else _refreshEnhancement = false;
-                        }
-                    }
-                    if (snapshot is not null)
-                        InvokeSubscriber(() => SnapshotChanged?.Invoke(snapshot));
-                    dirty = false;
-                    lastSnapshot = Stopwatch.GetTimestamp();
-                }
-
-                while (_errors.TryDequeue(out var failure))
-                    PublishFailure(failure);
-            }
-        }
-        catch (Exception ex)
-        {
-            if (!_stopRequested)
-                PublishFailure(new PlaybackFailure(null, $"播放状态监听失败：{ex.Message}"));
-        }
-        finally
-        {
-            lock (_gate)
-            {
-                _initialized = false;
-                ReleaseNative();
-                _eventThread = null;
-            }
-        }
+        if (observer == DroppedFilesObserver) ProcessDropProperty(data);
+        if (observer == _trackListObserver)
+            lock (_gate) _subtitleTracksDirty = true;
+        if (observer == _secondaryTextObserver || observer == _overlaySizeObserver)
+            lock (_gate) RefreshSecondaryOverlay();
     }
 
-    private static void InvokeSubscriber(Action? action)
+    private void PublishSnapshot()
     {
-        try { action?.Invoke(); }
-        catch (Exception ex) { Debug.WriteLine($"播放器事件订阅者异常：{ex}"); }
-    }
-
-    private void EnsureInitialized()
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!_initialized || _handle == IntPtr.Zero)
-            throw new InvalidOperationException("播放内核尚未初始化。");
+        PlayerSnapshot? snapshot;
+        lock (_gate)
+        {
+            if (!_initialized) return;
+            RefreshAudioChannelFilterCore();
+            snapshot = ReadSessionSnapshot();
+            if (snapshot is null)
+            {
+                _enhancement.ClearRefresh();
+                return;
+            }
+            snapshot = snapshot with { Enhancement = UpdateEnhancement(snapshot) };
+            CheckAudioOutput(snapshot);
+        }
+        _events.Notify(SnapshotChanged, snapshot);
     }
 
     private static string ExistingFile(string path, string kind)
@@ -715,55 +599,19 @@ public sealed partial class MpvPlayer : IDisposable, IAsyncDisposable
 
     private static string Number(double number) => number.ToString("R", CultureInfo.InvariantCulture);
 
-    // Taking _gate can itself block behind a native command, even before Join.
-    // Keep the whole wait off the Dispatcher. Native teardown stays on the
-    // event worker, and every caller waits for that same worker to finish.
-    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+    public ValueTask DisposeAsync() => _engine.DisposeAsync();
+    public void Dispose() => _engine.Dispose();
 
-    public void Dispose()
+    private void ResetEngineState()
     {
-        Thread? thread;
-        lock (_gate)
-        {
-            thread = _eventThread;
-            if (!_disposed)
-            {
-                _disposed = true;
-                _initialized = false;
-                _currentSession = null;
-                _stopRequested = true;
-                if (_handle != IntPtr.Zero)
-                    _native!.Wakeup(_handle);
-                if (thread is null)
-                    ReleaseNative();
-            }
-        }
-
-        // The worker owns native teardown. Never destroy a handle concurrently
-        // with mpv_wait_event(), and never unload the DLL while it is executing.
-        if (thread is not null && thread != Thread.CurrentThread)
-            thread.Join();
-        GC.SuppressFinalize(this);
-    }
-
-    private void ReleaseNative()
-    {
-        _currentSession = null;
-        _recoverySession = null;
-        _amdRenderer = false;
-        ResetFileEnhancement();
-        _eventEntryId = -1;
-        _channelFilterInstalled = false;
-        _channelFilterSource = null;
+        _sessions.Reset();
+        _enhancement.ResetRenderer();
+        _audio.ResetRenderer();
+        _waitingForSubtitles = false;
+        _usingSecondaryOverlay = false;
         _subtitleTracksDirty = true;
         _trackJson = null;
         _subtitleTracks = Array.Empty<SubtitleTrack>();
-        if (_handle != IntPtr.Zero)
-        {
-            _native!.TerminateDestroy(_handle);
-            _handle = IntPtr.Zero;
-        }
-        _native?.Dispose();
-        _native = null;
+        _errors.Clear();
     }
 }
